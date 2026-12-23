@@ -1,0 +1,6 @@
+{
+  "name": "Cờ Vua Waifu",
+  "description": "Ứng dụng web game cờ vua đối đầu các đối thủ Waifu tùy chỉnh qua file .txt, tích hợp AI Minimax theo ELO, hội thoại cảm xúc động và lưu trữ localStorage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
