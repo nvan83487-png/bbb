@@ -6,6 +6,7 @@ import type {
   AchievementStats,
   PlayerProfile
 } from '../types/chess';
+import { DEFAULT_PLAYER_CLASS, normalizePlayerClassId } from './playerClasses';
 
 export const DEFAULT_PLAYER_PROFILE: PlayerProfile = {
   name: 'Kỳ thủ ẩn danh',
@@ -13,7 +14,8 @@ export const DEFAULT_PLAYER_PROFILE: PlayerProfile = {
   title: 'Tân binh câu lạc bộ',
   bio: 'Luyện khai cuộc, đọc tâm lý đối thủ và chinh phục bàn cờ 64 ô.',
   avatar: '',
-  borderPresetId: 'brass'
+  borderPresetId: 'brass',
+  playerClass: DEFAULT_PLAYER_CLASS
 };
 
 export const ACHIEVEMENT_CATEGORIES: Array<{
@@ -313,7 +315,8 @@ export function normalizePlayerProfile(
     bio: typeof raw.bio === 'string' ? raw.bio.slice(0, 220) : DEFAULT_PLAYER_PROFILE.bio,
     avatar: typeof raw.avatar === 'string' ? raw.avatar : '',
     borderPresetId: typeof raw.borderPresetId === 'string' && raw.borderPresetId ? raw.borderPresetId : 'brass',
-    borderConfig: raw.borderConfig
+    borderConfig: raw.borderConfig,
+    playerClass: normalizePlayerClassId(raw.playerClass)
   };
 }
 

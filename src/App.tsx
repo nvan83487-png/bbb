@@ -29,6 +29,7 @@ import type {
   EngineStatusInfo,
   GameResult,
   GameUndoSnapshot,
+  InteractionMenuItem,
   LastMatchOutcome,
   MatchStats,
   MoveAnalysis,
@@ -50,9 +51,10 @@ import type {
   SidePreference,
   WaifuCharacter,
   WaifuEventLogEntry,
-  WaifuProgress
+  WaifuProgress,
+  WaifuSkinConfig
 } from './types/chess';
-import { PAGE_BG_PRESETS, SAMPLE_WAIFU_TXT } from './data/defaultWaifus';
+import { BOARD_SKIN_PRESETS, PAGE_BG_PRESETS, SAMPLE_WAIFU_TXT } from './data/defaultWaifus';
 import {
   chooseBestMoveWithEngine,
   classifyPlayerMove,
@@ -146,6 +148,7 @@ import {
   getDifficultyConfig,
   getEndGameEventContent,
   getMoodPreset,
+  getRelationshipStatus,
   PACE_MODE_CONFIG,
   pickFracturedLine,
   pickRematchLine,
@@ -155,9 +158,22 @@ import {
   tryHealFracturedOnGameEnd,
   tryTriggerMidGameEvent
 } from './utils/waifuSystems';
+import {
+  applyClassToChatAffection,
+  applyClassToEndGameAffection,
+  getClassBluffRevealChance,
+  getClassEventBoost,
+  getClassFracturedResistChance,
+  getClassMistakePenaltyFactor,
+  getClassMoodTurnMod,
+  getClassSoothingHealGoal,
+  getPlayerClassDef
+} from './utils/playerClasses';
+import { collectWaifuMediaRefs, resolveWaifuVisuals } from './utils/waifuSkins';
 import { AnalysisPanel } from './components/AnalysisPanel';
 import { BorderModal } from './components/BorderModal';
 import { CapturedStrip, ChessBoard, type SlidingMoveState } from './components/ChessBoard';
+import { CharacterDetailView } from './components/CharacterDetailView';
 import { ChatEventsPanel } from './components/ChatEventsPanel';
 import { ConfirmUndoModal } from './components/ConfirmUndoModal';
 import { EvalBar } from './components/EvalBar';
@@ -242,7 +258,8 @@ export default function App() {
   const [aiPaceMode, setAiPaceMode] = useState<AiPaceMode>(() => loadAiPaceMode());
   const [skin, setSkin] = useState<BoardSkinConfig>(() => loadSkin());
   const [pageBg, setPageBg] = useState<PageBgConfig>(() => loadPageBg());
-  const [viewMode, setViewMode] = useState<'lobby' | 'game'>('lobby');
+  const [viewMode, setViewMode] = useState<'lobby' | 'character' | 'game'>('lobby');
+  const [detailWaifuId, setDetailWaifuId] = useState<string | null>(null);
   const [skinInitialTab, setSkinInitialTab] = useState<'page' | 'board' | 'frame' | 'squares' | 'pieces' | 'backup' | undefined>(undefined);
   const [sidePreference, setSidePreference] = useState<SidePreference>('w');
   const [rightTab, setRightTab] = useState<'analysis' | 'chat'>('analysis');
@@ -400,6 +417,13 @@ export default function App() {
   const aiPaceModeRef = useRef<AiPaceMode>(aiPaceMode);
   const analysisDepthRef = useRef<number>(analysisDepth);
   const progressMapRef = useRef<Record<string, WaifuProgress>>(progressMap);
+  const playerProfileRef = useRef<PlayerProfile>(playerProfile);
+  const menuBluffModRef = useRef<number>(0);
+  const menuEventBoostRef = useRef<number>(0);
+
+  useEffect(() => {
+    playerProfileRef.current = playerProfile;
+  }, [playerProfile]);
 
   useEffect(() => {
     achStateRef.current = achievementState;
@@ -476,16 +500,8 @@ export default function App() {
   useEffect(() => {
     const refs = new Set<string>();
     for (const w of waifus) {
-      if (isIdbRef(w.avatar)) refs.add(w.avatar);
-      if (w.cgImages) {
-        if (isIdbRef(w.cgImages.WIN)) refs.add(w.cgImages.WIN);
-        if (isIdbRef(w.cgImages.LOSE)) refs.add(w.cgImages.LOSE);
-        if (isIdbRef(w.cgImages.DRAW)) refs.add(w.cgImages.DRAW);
-      }
-      if (w.relationshipLevels) {
-        for (const lv of w.relationshipLevels) {
-          if (isIdbRef(lv.cgImage)) refs.add(lv.cgImage);
-        }
+      for (const ref of collectWaifuMediaRefs(w)) {
+        if (isIdbRef(ref)) refs.add(ref);
       }
     }
     if (isIdbRef(skin.boardImage)) refs.add(skin.boardImage);
@@ -772,12 +788,25 @@ export default function App() {
         outcome === 'win' ? 'win' : outcome === 'draw' ? 'draw' : 'loss';
       lastMatchOutcomeRef.current = lastOutcomeKey;
 
-      const rawDelta = computeAffectionDelta(
+      const activeClass = playerProfileRef.current.playerClass;
+      const activeClassDef = getPlayerClassDef(activeClass);
+      const bluffOccurredThisMatch =
+        gameMoveFlagsRef.current.bluffOccurred ||
+        moveReviewEntriesRef.current.some((e) => Boolean(e.bluffInfo));
+
+      const rawDeltaBase = computeAffectionDelta(
         affOutcome,
         difficultyRef.current,
         moveCount,
         midGameAffectionBonusRef.current
       );
+      const classEndAdj = applyClassToEndGameAffection(activeClass, rawDeltaBase, {
+        outcome: affOutcome,
+        playerBlunderCount: playerBlunderCountRef.current,
+        hadBluff: bluffOccurredThisMatch,
+        isRematch: gameMoveFlagsRef.current.isRematch
+      });
+      const rawDelta = classEndAdj.delta;
       const diffCfg = getDifficultyConfig(difficultyRef.current);
 
       const currentProgress = progressMapRef.current[waifu.id] ?? createEmptyProgress();
@@ -944,6 +973,14 @@ export default function App() {
         return next;
       });
 
+      const resolvedEndVisuals = resolveWaifuVisuals(waifu);
+      const skinEndCg =
+        waifuOutcomeKey === 'WIN'
+          ? resolvedEndVisuals.cgWin
+          : waifuOutcomeKey === 'LOSE'
+            ? resolvedEndVisuals.cgLose
+            : resolvedEndVisuals.cgDraw;
+
       return {
         affectionDelta: delta,
         difficultyLabel: diffCfg.label,
@@ -951,13 +988,15 @@ export default function App() {
         endEventTitle: endEv.title,
         endEventDialogue: endEv.dialogue,
         endEventCg:
-          newlyUnlocked[newlyUnlocked.length - 1]?.cgImage || endEv.cgImage,
+          newlyUnlocked[newlyUnlocked.length - 1]?.cgImage || skinEndCg || endEv.cgImage,
         isNewEndEvent,
         bluffSummary,
         fracturedBlockedAffection,
         fracturedHealed: Boolean(healRes.healed),
         fracturedTriggeredLabel: stillFractured?.label,
-        playerBlunderCount: playerBlunders
+        playerBlunderCount: playerBlunders,
+        activeClassBadge: activeClassDef.badgeLabel,
+        classBonusNote: !fracturedBlockedAffection ? classEndAdj.note : undefined
       };
     },
     [playerColor, recordAchievement, showToast, syncRelationshipAchievementStats]
@@ -1138,15 +1177,29 @@ export default function App() {
         const evalFromAiCp = aiColor === 'w' ? evalBeforeAi : -evalBeforeAi;
         const playerMatAdv =
           myColor === 'w' ? matNow.whiteAdvantage : -matNow.whiteAdvantage;
+        const bluffModFromMenu = menuBluffModRef.current;
+        menuBluffModRef.current = 0;
         const bluffPrompt = tryCreateBluffPrompt(
           waifu,
           evalFromAiCp,
           playerMatAdv,
           histBeforeAi.length,
-          bluffCooldownRef.current
+          bluffCooldownRef.current,
+          Math.random,
+          bluffModFromMenu
         );
         if (bluffPrompt) {
           bluffCooldownRef.current = 3;
+          const activeCls = playerProfileRef.current.playerClass;
+          const revealChance = getClassBluffRevealChance(activeCls);
+          if (revealChance > 0 && Math.random() < revealChance) {
+            const clsDef = getPlayerClassDef(activeCls);
+            showToast(
+              `${clsDef.badgeLabel}: Nghi vấn đòn tâm lý`,
+              'Đối thủ vừa tung câu thoại có dấu hiệu nghi binh!',
+              'mid'
+            );
+          }
           setDialogue((prev) => ({
             text: bluffPrompt.line,
             emotion: 'teasing',
@@ -1471,13 +1524,18 @@ export default function App() {
 
   const maybeTriggerMidGameEvent = useCallback(
     (waifu: WaifuCharacter, moveCount: number) => {
+      const extraEventBoost =
+        getClassEventBoost(playerProfileRef.current.playerClass) + menuEventBoostRef.current;
+      menuEventBoostRef.current = 0;
       const triggered = tryTriggerMidGameEvent(
         waifu,
         moveCount,
         cooldownRef.current,
         difficultyRef.current,
         moodRef.current,
-        lastEventIdRef.current
+        lastEventIdRef.current,
+        Math.random,
+        extraEventBoost
       );
       if (!triggered) return false;
 
@@ -1626,8 +1684,24 @@ export default function App() {
       if (isPlayerBlunder) {
         playerBlunderCountRef.current += 1;
       }
+      const activeClsBlunder = playerProfileRef.current.playerClass;
+      const isMinorMistake = analysis.grade === 'mistake' || analysis.grade === 'inaccuracy';
+      if (isMinorMistake && getClassMistakePenaltyFactor(activeClsBlunder) < 1) {
+        // Tactician passive softens minor slip-ups cleanly in analysis feedback
+        const factor = getClassMistakePenaltyFactor(activeClsBlunder);
+        analysis.deltaCp = Math.round(analysis.deltaCp * factor);
+      }
       const curProgForBlunder = progressMapRef.current[activeWaifu.id] ?? createEmptyProgress();
-      const fracBlunder = evaluateFracturedOnPlayerBlunder(curProgForBlunder, isPlayerBlunder);
+      const fracBlunder = evaluateFracturedOnPlayerBlunder(curProgForBlunder, isPlayerBlunder, {
+        resistChance: getClassFracturedResistChance(activeClsBlunder)
+      });
+      if (fracBlunder.resisted) {
+        showToast(
+          `${getPlayerClassDef(activeClsBlunder).badgeLabel}: Giữ bình tĩnh`,
+          'Đã kháng trạng thái rạn nứt sau nước lỗi!',
+          'mid'
+        );
+      }
       let firedFractured = false;
       if (
         fracBlunder.triggered ||
@@ -1650,9 +1724,10 @@ export default function App() {
             category: 'PLAYER_BLUNDER',
             nonce: prev.nonce + 1
           }));
+          const healGoalNow = getClassSoothingHealGoal(activeClsBlunder);
           showToast(
             `Rạn nứt: ${fracBlunder.triggered.label}`,
-            'Tạm khóa cộng thân mật. Dỗ 2 câu thiện chí hoặc thắng 0 blunder để gỡ.',
+            `Tạm khóa cộng thân mật. Dỗ ${healGoalNow} câu thiện chí hoặc thắng 0 blunder để gỡ.`,
             'mid'
           );
         }
@@ -1920,35 +1995,104 @@ export default function App() {
   };
 
   const handleSendChat = useCallback(
-    (rawText: string) => {
+    (rawText: string, menuItem?: InteractionMenuItem) => {
       const trimmed = rawText.trim();
       if (!trimmed || isThinking) return;
 
+      const activeClass = playerProfileRef.current.playerClass;
+      const clsDef = getPlayerClassDef(activeClass);
+      const healGoal = getClassSoothingHealGoal(activeClass);
+      const resistChance = getClassFracturedResistChance(activeClass);
+
       const result = analyzePlayerChat(activeWaifu, trimmed, lastChatReplyRef.current);
+
+      // Apply structured menu item overrides if player picked from Lời nói / Hành động menu
+      let effectiveMood = result.mood;
+      if (menuItem?.moodEffect) {
+        const moodTurnsBase =
+          menuItem.moodEffect === 'calm' ? 0 : Math.max(1, result.mood.turnsLeft || 2);
+        const adjTurns =
+          moodTurnsBase > 0
+            ? Math.max(1, moodTurnsBase + getClassMoodTurnMod(activeClass, menuItem.moodEffect))
+            : 0;
+        effectiveMood = getMoodPreset(menuItem.moodEffect, adjTurns);
+      } else if (result.mood.turnsLeft > 0) {
+        const adjTurns = Math.max(
+          1,
+          result.mood.turnsLeft + getClassMoodTurnMod(activeClass, result.mood.type)
+        );
+        effectiveMood = { ...result.mood, turnsLeft: adjTurns };
+      }
+
+      if (menuItem?.bluffChanceMod) {
+        menuBluffModRef.current = Math.max(
+          -0.25,
+          Math.min(0.45, menuBluffModRef.current + menuItem.bluffChanceMod)
+        );
+      }
+      if (menuItem?.eventTriggerBoost) {
+        menuEventBoostRef.current = Math.max(
+          0,
+          Math.min(0.35, menuEventBoostRef.current + menuItem.eventTriggerBoost)
+        );
+      }
+
+      const rawMenuAff =
+        typeof menuItem?.affectionDelta === 'number'
+          ? menuItem.affectionDelta
+          : result.affectionDelta;
+      const isTauntOrMindgame = menuItem
+        ? menuItem.tone === 'taunt' || menuItem.tone === 'mindgame'
+        : result.intent === 'taunt';
+      const classChatAdj = applyClassToChatAffection(activeClass, rawMenuAff, isTauntOrMindgame);
+      if (classChatAdj.note) {
+        showToast(clsDef.badgeLabel, classChatAdj.note, 'mid');
+      }
+
+      // Map structured tones cleanly so soothing/intimate/breath heal fractured states
+      const intentForFractured = menuItem
+        ? menuItem.tone === 'taunt'
+          ? 'taunt'
+          : menuItem.tone === 'soothe' ||
+              menuItem.tone === 'compliment' ||
+              menuItem.tone === 'plead' ||
+              menuItem.tone === 'intimate' ||
+              menuItem.tone === 'breath'
+            ? 'compliment'
+            : menuItem.kind === 'action'
+              ? 'action'
+              : result.intent
+        : result.intent;
+
       const curProg = progressMapRef.current[activeWaifu.id] ?? createEmptyProgress();
-      const fracEval = evaluateFracturedOnChat(curProg, result.intent);
+      const fracEval = evaluateFracturedOnChat(curProg, intentForFractured, {
+        healGoal,
+        resistChance
+      });
 
       let botReplyText = result.reply;
       let emotionLabel =
-        result.mood.turnsLeft > 0
-          ? `${result.mood.label} (${result.mood.turnsLeft})`
-          : result.mood.label;
+        effectiveMood.turnsLeft > 0
+          ? `${effectiveMood.label} (${effectiveMood.turnsLeft})`
+          : effectiveMood.label;
 
       if (fracEval.triggered) {
         botReplyText = pickFracturedLine(activeWaifu, fracEval.triggered.type, lastChatReplyRef.current);
         emotionLabel = `Rạn nứt · ${fracEval.triggered.label}`;
+      } else if (fracEval.resisted) {
+        showToast(`${clsDef.badgeLabel}: Giữ bình tĩnh`, 'Đã kháng trạng thái Dỗi / Rạn nứt!', 'mid');
       } else if (fracEval.healed) {
         emotionLabel = 'Đã nguôi giận';
-      } else if (fracEval.nextProgress.fracturedState && result.affectionDelta > 0) {
+      } else if (fracEval.nextProgress.fracturedState && classChatAdj.delta > 0) {
         const f = fracEval.nextProgress.fracturedState;
-        emotionLabel = `${f.label} · Dỗ ${f.healProgress}/2`;
+        emotionLabel = `${f.label} · Dỗ ${f.healProgress}/${healGoal}`;
       }
 
       lastChatReplyRef.current = botReplyText;
 
       const stillFractured = fracEval.nextProgress.fracturedState ?? null;
       const effectiveAffDelta =
-        stillFractured && result.affectionDelta > 0 ? 0 : result.affectionDelta;
+        stillFractured && classChatAdj.delta > 0 ? 0 : classChatAdj.delta;
 
       const now = Date.now();
       const uid = Math.random().toString(36).slice(2, 7);
@@ -1957,15 +2101,15 @@ export default function App() {
           id: `cp-${now}-${uid}`,
           sender: 'player',
           text: trimmed,
-          intent: result.intent,
-          isAction: result.isAction,
+          intent: intentForFractured,
+          isAction: menuItem ? menuItem.kind === 'action' : result.isAction,
           timestamp: now
         },
         {
           id: `cb-${now + 1}-${uid}`,
           sender: 'bot',
           text: botReplyText,
-          intent: result.intent,
+          intent: intentForFractured,
           moodLabel: emotionLabel,
           timestamp: now + 1
         }
@@ -1975,7 +2119,7 @@ export default function App() {
         newMessages.push({
           id: `ce-${now + 2}-${uid}`,
           sender: 'event',
-          text: `Quan hệ rạn nứt: ${fracEval.triggered.label} (${fracEval.triggered.reason}). Tạm khóa cộng thân mật — dỗ 2 câu thiện chí hoặc thắng sạch 0 blunder để gỡ.`,
+          text: `Quan hệ rạn nứt: ${fracEval.triggered.label} (${fracEval.triggered.reason}). Tạm khóa cộng thân mật — dỗ ${healGoal} câu thiện chí hoặc thắng sạch 0 blunder để gỡ.`,
           timestamp: now + 2
         });
         showToast(
@@ -1995,19 +2139,19 @@ export default function App() {
           'Mối quan hệ đã ấm trở lại!',
           'milestone'
         );
-      } else if (stillFractured && result.affectionDelta > 0) {
+      } else if (stillFractured && classChatAdj.delta > 0) {
         newMessages.push({
           id: `ce-${now + 2}-${uid}`,
           sender: 'event',
-          text: `Đang “${stillFractured.label}” nên tạm khóa +${result.affectionDelta} thân mật (tiến độ dỗ: ${stillFractured.healProgress}/2).`,
+          text: `Đang “${stillFractured.label}” nên tạm khóa +${classChatAdj.delta} thân mật (tiến độ dỗ: ${stillFractured.healProgress}/${healGoal}).`,
           timestamp: now + 2
         });
       }
 
       setChatMessages((prev) => [...prev, ...newMessages]);
 
-      setMoodState(result.mood);
-      moodRef.current = result.mood;
+      setMoodState(effectiveMood);
+      moodRef.current = effectiveMood;
 
       const { nextProgress, newlyUnlocked } = applyAffectionGain(
         activeWaifu,
@@ -2178,16 +2322,8 @@ export default function App() {
   const handleCleanupOrphanMedia = async () => {
     const refs = new Set<string>();
     for (const w of waifus) {
-      if (isIdbRef(w.avatar)) refs.add(w.avatar);
-      if (w.cgImages) {
-        if (isIdbRef(w.cgImages.WIN)) refs.add(w.cgImages.WIN);
-        if (isIdbRef(w.cgImages.LOSE)) refs.add(w.cgImages.LOSE);
-        if (isIdbRef(w.cgImages.DRAW)) refs.add(w.cgImages.DRAW);
-      }
-      if (w.relationshipLevels) {
-        for (const lv of w.relationshipLevels) {
-          if (isIdbRef(lv.cgImage)) refs.add(lv.cgImage);
-        }
+      for (const ref of collectWaifuMediaRefs(w)) {
+        if (isIdbRef(ref)) refs.add(ref);
       }
     }
     const collectSkinRefs = (s: BoardSkinConfig) => {
@@ -2383,9 +2519,84 @@ export default function App() {
 
   const handleSaveProfile = (next: PlayerProfile) => {
     setPlayerProfile(next);
+    playerProfileRef.current = next;
     savePlayerProfile(next).catch(() => {});
     recordAchievement((s) => ({ ...s, profileEdited: s.profileEdited + 1 }));
-    showToast('Đã lưu hồ sơ', next.name, 'mid');
+    showToast('Đã lưu hồ sơ', `${next.name} · ${getPlayerClassDef(next.playerClass).badgeLabel}`, 'mid');
+  };
+
+  const handleMarkMenuSeen = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
+      const wId = activeWaifu.id;
+      setProgressMap((prev) => {
+        const cur = prev[wId] ?? createEmptyProgress();
+        const existing = new Set(cur.seenUnlockedMenuIds ?? []);
+        let changed = false;
+        for (const id of ids) {
+          if (!existing.has(id)) {
+            existing.add(id);
+            changed = true;
+          }
+        }
+        if (!changed) return prev;
+        const next: Record<string, WaifuProgress> = {
+          ...prev,
+          [wId]: { ...cur, seenUnlockedMenuIds: Array.from(existing) }
+        };
+        progressMapRef.current = next;
+        saveProgress(next);
+        return next;
+      });
+    },
+    [activeWaifu.id]
+  );
+
+  const handleSaveWaifuFromDetail = (saved: WaifuCharacter) => {
+    setWaifus((prev) => {
+      const next = prev.map((w) => (w.id === saved.id ? saved : w));
+      saveWaifus(next);
+      return next;
+    });
+    showToast('Đã lưu nhân vật', saved.name, 'mid');
+  };
+
+  const handleApplySkinTheme = (w: WaifuCharacter, skinCfg: WaifuSkinConfig) => {
+    let changedTheme = false;
+    if (skinCfg.recommendedPageBgPreset) {
+      const matchBg = PAGE_BG_PRESETS.find((p) => p.id === skinCfg.recommendedPageBgPreset);
+      if (matchBg) {
+        handleQuickPageBgPreset(matchBg.id);
+        changedTheme = true;
+      }
+    }
+    const nextSkin: BoardSkinConfig = { ...skin };
+    if (skinCfg.recommendedBoardPreset) {
+      const matchBoard = BOARD_SKIN_PRESETS.find((p) => p.id === skinCfg.recommendedBoardPreset);
+      if (matchBoard) {
+        nextSkin.lightSquare = matchBoard.lightSquare;
+        nextSkin.darkSquare = matchBoard.darkSquare;
+        nextSkin.squareTexture = matchBoard.squareTexture;
+        nextSkin.squareOpacity = matchBoard.squareOpacity;
+        nextSkin.squareRadius = matchBoard.squareRadius;
+        nextSkin.squareGap = matchBoard.squareGap;
+        changedTheme = true;
+      }
+    }
+    if (skinCfg.recommendedPiecePreset) {
+      nextSkin.piecePreset = skinCfg.recommendedPiecePreset;
+      changedTheme = true;
+    }
+    if (changedTheme) {
+      handleSkinChange(nextSkin);
+      showToast(`Đã áp dụng chủ đề skin`, `${w.name} · ${skinCfg.name}`, 'milestone');
+    } else {
+      showToast('Đã kích hoạt skin', `${skinCfg.name} (chưa gán preset bàn/nền riêng)`, 'mid');
+    }
+  };
+
+  const handleMediaPut = (ref: string, dataUrl: string) => {
+    setMediaMap((prev) => ({ ...prev, [ref]: dataUrl }));
   };
 
   const handleOpenReview = () => {
@@ -2618,8 +2829,13 @@ export default function App() {
       ? Math.max(0, -material.whiteAdvantage)
       : Math.max(0, material.whiteAdvantage);
 
-  const activeAvatarUrl = resolveMediaUrl(activeWaifu.avatar);
+  const activeVisuals = useMemo(() => resolveWaifuVisuals(activeWaifu), [activeWaifu]);
+  const activeAvatarUrl = resolveMediaUrl(activeVisuals.avatarRef);
   const gameOverCgUrl = resolveMediaUrl(gameResult?.endEventCg);
+  const activeClassBadge = getPlayerClassDef(playerProfile.playerClass).badgeLabel;
+  const activeRelLevel =
+    activeProgress.lockedRouteLevel ??
+    getRelationshipStatus(activeWaifu, activeProgress.affection).current.level;
 
   return (
     <div className="relative min-h-screen flex flex-col overflow-x-hidden bg-transparent">
@@ -2817,6 +3033,10 @@ export default function App() {
           }}
           onCreateWaifu={() => setEditorTarget({ open: true, waifu: null })}
           onEditWaifu={(w) => setEditorTarget({ open: true, waifu: w })}
+          onOpenCharacterDetail={(w) => {
+            setDetailWaifuId(w.id);
+            setViewMode('character');
+          }}
           onOpenWaifuBorder={(w) => {
             setBorderTargetWaifuId(w.id);
             setShowBorderModal(true);
@@ -2827,7 +3047,29 @@ export default function App() {
           onResetWaifuAffection={(wId) => handleResetAffection(wId, false)}
           onDeleteWaifu={handleDeleteWaifu}
         />
-      ) : (
+      ) : viewMode === 'character' ? (() => {
+        const detailWaifu =
+          (detailWaifuId && waifus.find((w) => w.id === detailWaifuId)) || activeWaifu;
+        const detailProgress = progressMap[detailWaifu.id] ?? createEmptyProgress();
+        const detailBorder =
+          borderByWaifu[detailWaifu.id] ?? getBorderPresetForElo(detailWaifu.elo).config;
+        return (
+          <CharacterDetailView
+            waifu={detailWaifu}
+            progress={detailProgress}
+            mediaMap={mediaMap}
+            borderConfig={detailBorder}
+            onBack={() => setViewMode('lobby')}
+            onSaveWaifu={handleSaveWaifuFromDetail}
+            onPlayNow={(wId) => {
+              handleStartFromSetup(wId, sidePreference, difficulty);
+            }}
+            onResetAffection={(wId) => handleResetAffection(wId, false)}
+            onApplySkinTheme={handleApplySkinTheme}
+            onMediaPut={handleMediaPut}
+          />
+        );
+      })() : (
       /* Main Game Arena (z-index 2, transparent so #page-bg-layer shows behind) */
       <main className="relative z-[2] flex-1 w-full max-w-[1280px] mx-auto px-3 sm:px-5 pb-4 pt-1 grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-5 items-start bg-transparent">
         {/* Mobile Compact Waifu Header + Dialogue (pinned tightly above board) */}
@@ -2858,7 +3100,9 @@ export default function App() {
             <div className="flex items-center justify-between px-0.5 min-h-[20px]">
               <div className="flex items-center gap-2 text-xs text-slate-300">
                 <span className="font-medium text-slate-200">
-                  {topIsPlayer ? 'Bạn' : activeWaifu.name}
+                  {topIsPlayer
+                    ? `${playerProfile.name || 'Bạn'} · ${activeClassBadge}`
+                    : activeWaifu.name}
                 </span>
                 <span className="font-mono text-[11px] text-slate-500">
                   {topSideColor === 'w' ? 'Trắng' : 'Đen'}
@@ -2904,7 +3148,9 @@ export default function App() {
             <div className="flex items-center justify-between px-0.5 min-h-[20px]">
               <div className="flex items-center gap-2 text-xs text-slate-300">
                 <span className="font-medium text-slate-200">
-                  {bottomIsPlayer ? 'Bạn' : activeWaifu.name}
+                  {bottomIsPlayer
+                    ? `${playerProfile.name || 'Bạn'} · ${activeClassBadge}`
+                    : activeWaifu.name}
                 </span>
                 <span className="font-mono text-[11px] text-slate-500">
                   {bottomSideColor === 'w' ? 'Trắng' : 'Đen'}
@@ -3015,8 +3261,13 @@ export default function App() {
                 />
               ) : (
                 <ChatEventsPanel
+                  waifu={activeWaifu}
                   waifuName={activeWaifu.name}
                   baseElo={activeWaifu.elo}
+                  currentLevel={activeRelLevel}
+                  fracturedState={activeProgress.fracturedState ?? null}
+                  seenMenuIds={activeProgress.seenUnlockedMenuIds}
+                  onMarkMenuSeen={handleMarkMenuSeen}
                   moodState={moodState}
                   activeEvent={activeEvent}
                   chatMessages={chatMessages}
@@ -3063,6 +3314,8 @@ export default function App() {
             onToggleAnalysis={handleToggleAnalysis}
             onToggleHint={handleToggleHint}
             onSendMessage={handleSendChat}
+            onMarkMenuSeen={handleMarkMenuSeen}
+            playerClassBadge={activeClassBadge}
             onCancelAi={handleCancelAi}
             onOpenReview={handleOpenReview}
             canUndo={canUndo}

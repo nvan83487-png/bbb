@@ -179,6 +179,17 @@ export function GameOverModal({
               </div>
             )}
 
+            {(result.activeClassBadge || result.classBonusNote) && (
+              <div className="pt-1.5 border-t border-[#ebe4d6]/14 text-left text-[11px] text-[#9a958b] flex items-center justify-between gap-2">
+                <span>Chức nghiệp: {result.activeClassBadge || '—'}</span>
+                {result.classBonusNote && (
+                  <span className="font-mono text-[#c8a96e] tabular-nums truncate">
+                    {result.classBonusNote}
+                  </span>
+                )}
+              </div>
+            )}
+
             {latestMilestone && (
               <div className="pt-2 border-t border-[#ebe4d6]/14 text-left space-y-1">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">

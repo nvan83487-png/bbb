@@ -1188,4 +1188,20 @@ Một cử chỉ bất ngờ quanh bàn cờ nhỉ!
 Vừa đánh cờ vừa trò chuyện thế này dễ chịu thật đấy.
 Tôi vẫn đang lắng nghe anh đây. Tiếp tục nước cờ nhé.
 Buổi tối yên tĩnh thế này rất hợp để tán gẫu chút.
+
+# (Tùy chọn) Menu Lời nói / Hành động riêng — nếu bỏ trống sẽ dùng bộ mặc định đầy đủ
+[SPEECH_MENU]
+# id | tone | nhãn | nội dung | unlockLevel | moodEffect | affectionDelta | bluffMod | eventBoost | fracturedOnly
+custom_sp_1 | tease | Hỏi khéo | Đêm nay ánh mắt anh sắc hơn cả ván trước rồi đấy. | 1 | flustered | 2 | 0.08 | 0.06
+
+[ACTION_MENU]
+custom_ac_1 | intimate | Rót trà đêm | *nhẹ tay rót thêm tách trà nóng cạnh biên bản cờ* | 1 | calm | 2 | -0.05 | 0.05
+
+# (Tùy chọn) Ngoại trang / Skin nhân vật — metadata giữ nguyên, ảnh cục bộ gắn thủ công trong trang chi tiết
+[SKIN: Dạ hội ánh trăng]
+SKIN_ACCENT: #c8a96e
+SKIN_FRAME_BORDER: rgba(200, 169, 110, 0.42)
+SKIN_THEME: obsidian, black_gold_marble, brass_ivory
+SKIN_LOCK_LEVEL: 2
+SKIN_TONE: Dịu dàng quý phái
 `;

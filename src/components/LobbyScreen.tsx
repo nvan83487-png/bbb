@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   ChevronLeft,
   ChevronRight,
+  Compass,
   Download,
+  Eye,
   FileText,
   Frame,
+  HeartHandshake,
   Image as ImageIcon,
   PencilLine,
   Play,
   Plus,
   RotateCcw,
   Search,
+  Shield,
   Shuffle,
   Trash2,
   Upload
@@ -22,6 +27,7 @@ import type {
   ConquestDifficulty,
   MatchStats,
   PageBgConfig,
+  PlayerClassId,
   PlayerProfile,
   SidePreference,
   WaifuCharacter,
@@ -38,7 +44,25 @@ import {
 import { CONQUEST_DIFFICULTIES, getRelationshipStatus } from '../utils/waifuSystems';
 import { loadImageFilePreservingGif, putMediaData } from '../utils/mediaStore';
 import { PAGE_BG_PRESETS } from '../data/defaultWaifus';
+import { getPlayerClassDef, normalizePlayerClassId, PLAYER_CLASSES } from '../utils/playerClasses';
+import { resolveWaifuVisuals } from '../utils/waifuSkins';
 import { WaifuAvatar } from './WaifuAvatar';
+
+function ClassIcon({ id, className }: { id: PlayerClassId; className?: string }) {
+  switch (id) {
+    case 'tactician':
+      return <BookOpen className={className} />;
+    case 'empath':
+      return <HeartHandshake className={className} />;
+    case 'mindgamer':
+      return <Eye className={className} />;
+    case 'charmer':
+      return <Compass className={className} />;
+    case 'stoic':
+    default:
+      return <Shield className={className} />;
+  }
+}
 
 export type LobbyTab = 'play' | 'profile' | 'characters' | 'achievements';
 
@@ -62,6 +86,7 @@ interface LobbyScreenProps {
   onSelectWaifuForPlay: (waifuId: string) => void;
   onCreateWaifu: () => void;
   onEditWaifu: (waifu: WaifuCharacter) => void;
+  onOpenCharacterDetail?: (waifu: WaifuCharacter) => void;
   onOpenWaifuBorder: (waifu: WaifuCharacter) => void;
   onImportTxt: (file: File) => void;
   onExportTxt: (waifu: WaifuCharacter) => void;
@@ -101,6 +126,7 @@ export function LobbyScreen({
   onSelectWaifuForPlay,
   onCreateWaifu,
   onEditWaifu,
+  onOpenCharacterDetail,
   onOpenWaifuBorder,
   onImportTxt,
   onExportTxt,
@@ -121,6 +147,9 @@ export function LobbyScreen({
   const [draftBio, setDraftBio] = useState(playerProfile.bio);
   const [draftAvatar, setDraftAvatar] = useState(playerProfile.avatar);
   const [draftBorderId, setDraftBorderId] = useState(playerProfile.borderPresetId || 'brass');
+  const [draftClass, setDraftClass] = useState<PlayerClassId>(
+    normalizePlayerClassId(playerProfile.playerClass)
+  );
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
   const profileImgRef = useRef<HTMLInputElement>(null);
 
@@ -146,6 +175,7 @@ export function LobbyScreen({
     setDraftBio(playerProfile.bio);
     setDraftAvatar(playerProfile.avatar);
     setDraftBorderId(playerProfile.borderPresetId || 'brass');
+    setDraftClass(normalizePlayerClassId(playerProfile.playerClass));
   }, [playerProfile]);
 
   const totalStats = useMemo(() => {
@@ -218,7 +248,8 @@ export function LobbyScreen({
         title: draftTitle.trim(),
         bio: draftBio.trim(),
         avatar: ref,
-        borderPresetId: draftBorderId
+        borderPresetId: draftBorderId,
+        playerClass: draftClass
       };
       onSaveProfile(next);
       setProfileNotice('Đã lưu avatar người chơi vào IndexedDB.');
@@ -235,10 +266,13 @@ export function LobbyScreen({
       title: draftTitle.trim() || 'Tân binh câu lạc bộ',
       bio: draftBio.trim(),
       avatar: draftAvatar,
-      borderPresetId: draftBorderId
+      borderPresetId: draftBorderId,
+      playerClass: draftClass
     });
-    setProfileNotice('Đã lưu hồ sơ người chơi.');
+    setProfileNotice('Đã lưu hồ sơ người chơi & chức nghiệp.');
   };
+
+  const activeClassDef = getPlayerClassDef(draftClass);
 
   const playerBorderPreset =
     PLAYER_BORDER_PRESETS.find((p) => p.id === draftBorderId) ?? PLAYER_BORDER_PRESETS[0];
@@ -253,7 +287,7 @@ export function LobbyScreen({
             Cờ Vua Waifu
           </h1>
           <span className="hidden sm:inline font-mono text-[11px] text-[#9a958b] tabular-nums whitespace-nowrap truncate">
-            {playerProfile.name} · {achSummary.unlockedCount}/{achSummary.total} thành tựu
+            {playerProfile.name} · {getPlayerClassDef(playerProfile.playerClass).badgeLabel} · {achSummary.unlockedCount}/{achSummary.total} thành tựu
           </span>
         </div>
 
@@ -282,12 +316,12 @@ export function LobbyScreen({
       <main className="flex-1 w-full max-w-[1200px] mx-auto px-4 sm:px-6 py-6 flex flex-col gap-5 bg-transparent">
         {/* 4-Section Editorial Underline Navigation */}
         <div className="flex flex-wrap items-end justify-between gap-3 ed-tablist">
-          <div className="flex items-center gap-2 overflow-x-auto custom-scroll" role="tablist" aria-label="Các khu vực sảnh chờ">
+          <div className="flex items-center gap-1 sm:gap-2 overflow-x-auto custom-scroll max-w-full" role="tablist" aria-label="Các khu vực sảnh chờ">
             {([
-              { id: 'play', label: 'Play' },
-              { id: 'profile', label: 'Hồ sơ' },
-              { id: 'characters', label: `List Character (${waifus.length})` },
-              { id: 'achievements', label: `Thành tựu (${achSummary.unlockedCount}/100)` }
+              { id: 'play', full: 'Play', short: 'Play' },
+              { id: 'profile', full: 'Hồ sơ', short: 'Hồ sơ' },
+              { id: 'characters', full: `List Character (${waifus.length})`, short: `Nhân vật (${waifus.length})` },
+              { id: 'achievements', full: `Thành tựu (${achSummary.unlockedCount}/100)`, short: `Thành tựu (${achSummary.unlockedCount})` }
             ] as const).map((t) => (
               <button
                 key={t.id}
@@ -295,9 +329,10 @@ export function LobbyScreen({
                 role="tab"
                 aria-selected={tab === t.id}
                 onClick={() => setTab(t.id)}
-                className="ed-tab text-[12.5px] sm:text-[13px] pb-2.5"
+                className="ed-tab text-[12px] sm:text-[13px] px-2 sm:px-3 pb-2.5 whitespace-nowrap shrink-0"
               >
-                {t.label}
+                <span className="sm:hidden">{t.short}</span>
+                <span className="hidden sm:inline">{t.full}</span>
               </button>
             ))}
           </div>
@@ -376,10 +411,10 @@ export function LobbyScreen({
                       }`}
                     >
                       <WaifuAvatar
-                        src={resolveMedia(w.avatar, mediaMap)}
+                        src={resolveMedia(resolveWaifuVisuals(w).avatarRef, mediaMap)}
                         name={w.name}
                         emotion="neutral"
-                        accentColor="#c8a96e"
+                        accentColor={resolveWaifuVisuals(w).accentColor || '#c8a96e'}
                         borderConfig={resolvedBorder}
                         sizeClass="w-12 h-12"
                         shape="square"
@@ -445,8 +480,8 @@ export function LobbyScreen({
                     <div className="font-medium text-[#ede8de] truncate">
                       {playerProfile.name}
                     </div>
-                    <div className="text-[10.5px] font-mono tabular-nums text-[#9a958b]">
-                      {totalStats.wins}/{totalStats.draws}/{totalStats.losses}
+                    <div className="text-[10.5px] font-mono tabular-nums text-[#9a958b] truncate">
+                      {getPlayerClassDef(playerProfile.playerClass).badgeLabel} · {totalStats.wins}/{totalStats.draws}/{totalStats.losses}
                     </div>
                   </div>
                 </div>
@@ -564,7 +599,7 @@ export function LobbyScreen({
                     {draftName || 'Kỳ thủ ẩn danh'}
                   </div>
                   <div className="text-xs text-[#c8a96e] truncate">
-                    {draftTitle || 'Tân binh câu lạc bộ'}
+                    {activeClassDef.name} · {draftTitle || 'Tân binh câu lạc bộ'}
                     {draftAge ? ` · ${draftAge} tuổi` : ''}
                   </div>
                   <p className="text-[11.5px] text-[#9a958b] leading-snug line-clamp-2">
@@ -704,6 +739,60 @@ export function LobbyScreen({
                   />
                 </label>
 
+                <div className="space-y-2 pt-2 border-t border-[#ebe4d6]/12">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-[11px] font-medium text-[#9a958b]">
+                      Chức nghiệp kỳ thủ
+                    </span>
+                    <span className="text-[10.5px] text-[#c8a96e] font-mono">
+                      Đang chọn: {activeClassDef.name}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {PLAYER_CLASSES.map((cls) => {
+                      const active = draftClass === cls.id;
+                      return (
+                        <button
+                          key={cls.id}
+                          type="button"
+                          data-testid={`class-card-${cls.id}`}
+                          onClick={() => {
+                            setDraftClass(cls.id);
+                            onSaveProfile({
+                              ...playerProfile,
+                              name: draftName.trim() || playerProfile.name,
+                              age: draftAge.trim(),
+                              title: draftTitle.trim() || playerProfile.title,
+                              bio: draftBio.trim(),
+                              avatar: draftAvatar,
+                              borderPresetId: draftBorderId,
+                              playerClass: cls.id
+                            });
+                            setProfileNotice(`Đã đổi chức nghiệp sang ${cls.name}.`);
+                          }}
+                          className={`p-2.5 text-left transition-colors cursor-pointer space-y-1 ${
+                            active ? 'ed-card-active' : 'ed-card hover:border-[#ebe4d6]/28'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 text-xs font-semibold text-[#ede8de]">
+                            <ClassIcon
+                              id={cls.id}
+                              className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#c8a96e]' : 'text-[#9a958b]'}`}
+                            />
+                            <span className="truncate">{cls.name}</span>
+                            <span className="text-[10px] font-mono text-[#9a958b] ml-auto">
+                              {cls.englishName}
+                            </span>
+                          </div>
+                          <p className="text-[10.5px] text-[#9a958b] leading-snug">
+                            {cls.passiveLine}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="flex justify-end gap-2 pt-2 border-t border-[#ebe4d6]/12">
                   <button type="submit" data-testid="save-player-profile" className="ed-btn-primary py-2 px-4">
                     Lưu hồ sơ
@@ -765,21 +854,27 @@ export function LobbyScreen({
                 const confirmingReset = confirmResetId === w.id;
                 const confirmingDelete = confirmDeleteId === w.id;
 
+                const visuals = resolveWaifuVisuals(w);
                 return (
                   <div key={w.id} className="ed-card p-3.5 flex flex-col gap-3">
-                    <div className="flex items-start gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => (onOpenCharacterDetail ? onOpenCharacterDetail(w) : onEditWaifu(w))}
+                      data-testid={`open-character-${w.id}`}
+                      className="flex items-start gap-3 min-w-0 text-left cursor-pointer group"
+                    >
                       <WaifuAvatar
-                        src={resolveMedia(w.avatar, mediaMap)}
+                        src={resolveMedia(visuals.avatarRef, mediaMap)}
                         name={w.name}
                         emotion="neutral"
-                        accentColor="#c8a96e"
+                        accentColor={visuals.accentColor || '#c8a96e'}
                         borderConfig={resolvedBorder}
                         sizeClass="w-14 h-14"
                         shape="square"
                       />
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex items-center justify-between gap-2">
-                          <h3 className="font-display text-sm font-semibold text-[#ede8de] truncate">
+                          <h3 className="font-display text-sm font-semibold text-[#ede8de] group-hover:text-[#c8a96e] transition-colors truncate">
                             {w.name}
                           </h3>
                           <span className="font-mono text-[11px] font-semibold text-[#c8a96e] tabular-nums shrink-0">
@@ -797,9 +892,17 @@ export function LobbyScreen({
                           <span>
                             {s.wins}/{s.draws}/{s.losses}
                           </span>
+                          {visuals.activeSkin && !visuals.activeSkin.isDefault && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-sans text-[#c8a96e]">
+                                Skin: {visuals.activeSkin.name}
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
-                    </div>
+                    </button>
 
                     <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#ebe4d6]/10">
                       <button
@@ -812,11 +915,11 @@ export function LobbyScreen({
                       </button>
                       <button
                         type="button"
-                        onClick={() => onEditWaifu(w)}
+                        onClick={() => (onOpenCharacterDetail ? onOpenCharacterDetail(w) : onEditWaifu(w))}
                         className="ed-btn py-1 px-2 text-[11px]"
                       >
                         <PencilLine className="w-3 h-3" />
-                        Sửa
+                        Chi tiết / Sửa
                       </button>
                       <button
                         type="button"

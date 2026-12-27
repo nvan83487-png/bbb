@@ -1,14 +1,19 @@
 import type {
+  ActionTone,
   BotMoodType,
   ChatDialogues,
   DialogueCategory,
   EmotionType,
   EndGameEventsMap,
+  InteractionMenuItem,
   MidGameEffectType,
   MidGameEventDef,
+  PiecePresetId,
   RelationshipMilestone,
+  SpeechTone,
   WaifuCharacter,
-  WaifuDialogues
+  WaifuDialogues,
+  WaifuSkinConfig
 } from '../types/chess';
 import {
   DEFAULT_CHAT_DIALOGUES,
@@ -45,7 +50,10 @@ type AnySection =
   | 'EVENT_DRAW'
   | 'BLUFF_LINES'
   | 'FRACTURED_LINES'
-  | 'REMATCH_LINES';
+  | 'REMATCH_LINES'
+  | 'SPEECH_MENU'
+  | 'ACTION_MENU'
+  | 'SKINS';
 
 const SECTION_MAP: Record<string, AnySection> = {
   DIALOGUE_START: 'START',
@@ -88,7 +96,12 @@ const SECTION_MAP: Record<string, AnySection> = {
   MINDGAME_LINES: 'BLUFF_LINES',
   FRACTURED_LINES: 'FRACTURED_LINES',
   RIFT_LINES: 'FRACTURED_LINES',
-  REMATCH_LINES: 'REMATCH_LINES'
+  REMATCH_LINES: 'REMATCH_LINES',
+  // Separated interactive menus & per-character skins
+  SPEECH_MENU: 'SPEECH_MENU',
+  ACTION_MENU: 'ACTION_MENU',
+  SKINS: 'SKINS',
+  SKIN: 'SKINS'
 };
 
 const VALID_EFFECTS: Set<MidGameEffectType> = new Set([
@@ -131,6 +144,135 @@ export interface ParsedWaifuDraft {
   bluffLines?: string[];
   fracturedLines?: string[];
   rematchLines?: string[];
+  speechMenu?: InteractionMenuItem[];
+  actionMenu?: InteractionMenuItem[];
+  skins?: WaifuSkinConfig[];
+}
+
+const VALID_SPEECH_TONES: Set<string> = new Set([
+  'taunt', 'compliment', 'plead', 'soothe', 'tease', 'probe', 'invite', 'mindgame'
+]);
+const VALID_ACTION_TONES: Set<string> = new Set([
+  'taunt', 'intimate', 'tense', 'board', 'breath'
+]);
+const VALID_PIECE_PRESETS: Set<string> = new Set([
+  'classic', 'neo', 'gothic', 'minimal', 'brass_ivory', 'glass'
+]);
+
+function isAttachableMediaRef(val: string): boolean {
+  const s = val.trim();
+  return (
+    s.startsWith('http://') ||
+    s.startsWith('https://') ||
+    s.startsWith('data:') ||
+    s.startsWith('idb:') ||
+    s.startsWith('/')
+  );
+}
+
+function parseMenuLine(
+  line: string,
+  kind: 'speech' | 'action',
+  index: number
+): InteractionMenuItem | null {
+  // Format: id | tone | label | text | unlockLevel | moodEffect | affectionDelta | bluffChanceMod | eventTriggerBoost | fracturedOnly
+  const parts = line.split('|').map((p) => p.trim());
+  if (parts.length < 4) return null;
+  const rawTone = parts[1].toLowerCase();
+  const tone =
+    kind === 'speech'
+      ? (VALID_SPEECH_TONES.has(rawTone) ? rawTone : 'probe') as SpeechTone
+      : (VALID_ACTION_TONES.has(rawTone) ? rawTone : 'board') as ActionTone;
+  const rawLevel = Number.parseInt(parts[4] || '1', 10);
+  const unlockLevel = (Number.isFinite(rawLevel) ? Math.max(1, Math.min(5, rawLevel)) : 1) as 1 | 2 | 3 | 4 | 5;
+  const rawMood = (parts[5] || '').toLowerCase() as BotMoodType;
+  const moodEffect = VALID_MOODS.has(rawMood) ? rawMood : undefined;
+  const rawAff = Number.parseInt(parts[6] || '0', 10);
+  const rawBluff = Number.parseFloat(parts[7] || '0');
+  const rawEv = Number.parseFloat(parts[8] || '0');
+  const rawFrac = (parts[9] || '').toLowerCase();
+  const fracturedOnly = rawFrac === 'fractured' || rawFrac === 'true' || rawFrac === '1' || rawFrac === 'ran_nut';
+
+  return {
+    id: parts[0] || `${kind}_txt_${index + 1}`,
+    kind,
+    tone,
+    label: parts[2] || `Lựa chọn ${index + 1}`,
+    text: parts[3],
+    unlockLevel,
+    moodEffect,
+    moodTurns: moodEffect ? 2 : undefined,
+    affectionDelta: Number.isFinite(rawAff) ? rawAff : 0,
+    bluffChanceMod: Number.isFinite(rawBluff) ? Math.max(-0.3, Math.min(0.4, rawBluff)) : undefined,
+    eventTriggerBoost: Number.isFinite(rawEv) ? Math.max(0, Math.min(0.35, rawEv)) : undefined,
+    fracturedOnly: fracturedOnly || undefined
+  };
+}
+
+function applySkinKey(target: WaifuSkinConfig, key: string, val: string) {
+  const clean = val.trim();
+  if (!clean) return;
+  switch (key) {
+    case 'SKIN_NAME':
+      target.name = clean;
+      break;
+    case 'SKIN_ACCENT':
+      target.accentColor = clean;
+      break;
+    case 'SKIN_FRAME_BORDER':
+      target.frameBorderColor = clean;
+      break;
+    case 'SKIN_ARTWORK':
+      target.artworkImage = clean;
+      if (!isAttachableMediaRef(clean)) {
+        target.missingMediaRefs = Array.from(new Set([...(target.missingMediaRefs ?? []), `ARTWORK:${clean}`]));
+      }
+      break;
+    case 'SKIN_AVATAR':
+      target.avatarImage = clean;
+      if (!isAttachableMediaRef(clean)) {
+        target.missingMediaRefs = Array.from(new Set([...(target.missingMediaRefs ?? []), `AVATAR:${clean}`]));
+      }
+      break;
+    case 'SKIN_THEME': {
+      // Allow single preset id or comma-separated pageBg,board,piece
+      const segs = clean.split(',').map((s) => s.trim()).filter(Boolean);
+      if (segs[0]) target.recommendedPageBgPreset = segs[0];
+      if (segs[1]) target.recommendedBoardPreset = segs[1];
+      if (segs[2] && VALID_PIECE_PRESETS.has(segs[2])) {
+        target.recommendedPiecePreset = segs[2] as PiecePresetId;
+      }
+      break;
+    }
+    case 'SKIN_CG_WIN':
+      target.cgImages = { ...(target.cgImages ?? {}), WIN: clean };
+      if (!isAttachableMediaRef(clean)) {
+        target.missingMediaRefs = Array.from(new Set([...(target.missingMediaRefs ?? []), `CG_WIN:${clean}`]));
+      }
+      break;
+    case 'SKIN_CG_LOSE':
+      target.cgImages = { ...(target.cgImages ?? {}), LOSE: clean };
+      if (!isAttachableMediaRef(clean)) {
+        target.missingMediaRefs = Array.from(new Set([...(target.missingMediaRefs ?? []), `CG_LOSE:${clean}`]));
+      }
+      break;
+    case 'SKIN_CG_DRAW':
+      target.cgImages = { ...(target.cgImages ?? {}), DRAW: clean };
+      if (!isAttachableMediaRef(clean)) {
+        target.missingMediaRefs = Array.from(new Set([...(target.missingMediaRefs ?? []), `CG_DRAW:${clean}`]));
+      }
+      break;
+    case 'SKIN_LOCK_LEVEL': {
+      const lv = Number.parseInt(clean.replace(/[^\d]/g, ''), 10);
+      if (Number.isFinite(lv)) target.unlockLevel = Math.max(1, Math.min(5, lv));
+      break;
+    }
+    case 'SKIN_TONE':
+      target.dialogueToneLabel = clean;
+      break;
+    default:
+      break;
+  }
 }
 
 export function clampElo(elo: number): number {
@@ -227,6 +369,10 @@ export function parseWaifuTxt(rawText: string): ParsedWaifuDraft {
   const bluffLines: string[] = [];
   const fracturedLines: string[] = [];
   const rematchLines: string[] = [];
+  const speechMenu: InteractionMenuItem[] = [];
+  const actionMenu: InteractionMenuItem[] = [];
+  const skins: WaifuSkinConfig[] = [];
+  let currentSkin: WaifuSkinConfig | null = null;
 
   let currentSection: AnySection | null = null;
   let readingDescription = false;
@@ -238,10 +384,29 @@ export function parseWaifuTxt(rawText: string): ParsedWaifuDraft {
       continue;
     }
 
+    const namedSkinMatch = trimmed.match(/^\[SKIN\s*:\s*(.+)\]$/i);
+    if (namedSkinMatch) {
+      const skinName = namedSkinMatch[1].trim() || `Ngoại trang ${skins.length + 1}`;
+      currentSkin = {
+        id: `skin_txt_${skins.length + 1}`,
+        name: skinName,
+        unlockLevel: 1
+      };
+      skins.push(currentSkin);
+      currentSection = 'SKINS';
+      readingDescription = false;
+      continue;
+    }
+
     const sectionMatch = trimmed.match(/^\[([A-Za-z0-9_]+)\]$/);
     if (sectionMatch) {
       const key = sectionMatch[1].toUpperCase();
       currentSection = SECTION_MAP[key] ?? null;
+      if (currentSection !== 'SKINS') {
+        currentSkin = null;
+      } else if (!currentSkin && key === 'SKINS') {
+        currentSkin = null;
+      }
       readingDescription = false;
       continue;
     }
@@ -274,7 +439,60 @@ export function parseWaifuTxt(rawText: string): ParsedWaifuDraft {
       const cleanedLine = trimmed.replace(/^[-*•]\s*/, '').trim();
       if (!cleanedLine) continue;
 
-      if (currentSection === 'RELATIONSHIP_LEVELS') {
+      if (currentSection === 'SKINS') {
+        const skinKvMatch = trimmed.match(/^(SKIN_[A-Z0-9_]+)\s*[:=]\s*(.*)$/i);
+        if (skinKvMatch) {
+          const skKey = skinKvMatch[1].toUpperCase();
+          const skVal = skinKvMatch[2].trim();
+          if (!currentSkin || skKey === 'SKIN_NAME') {
+            if (skKey === 'SKIN_NAME' && currentSkin && currentSkin.name && (currentSkin.artworkImage || currentSkin.accentColor || currentSkin.avatarImage || currentSkin.cgImages)) {
+              currentSkin = {
+                id: `skin_txt_${skins.length + 1}`,
+                name: skVal || `Ngoại trang ${skins.length + 1}`,
+                unlockLevel: 1
+              };
+              skins.push(currentSkin);
+              continue;
+            }
+            if (!currentSkin) {
+              currentSkin = {
+                id: `skin_txt_${skins.length + 1}`,
+                name: skKey === 'SKIN_NAME' && skVal ? skVal : `Ngoại trang ${skins.length + 1}`,
+                unlockLevel: 1
+              };
+              skins.push(currentSkin);
+            }
+          }
+          applySkinKey(currentSkin, skKey, skVal);
+          continue;
+        }
+        // Compact pipe line inside [SKINS]: name | accent | theme | artwork | avatar | lockLevel | tone
+        const pipeParts = cleanedLine.split('|').map((p) => p.trim());
+        if (pipeParts.length >= 2) {
+          const item: WaifuSkinConfig = {
+            id: `skin_txt_${skins.length + 1}`,
+            name: pipeParts[0] || `Ngoại trang ${skins.length + 1}`,
+            unlockLevel: 1
+          };
+          if (pipeParts[1]) applySkinKey(item, 'SKIN_ACCENT', pipeParts[1]);
+          if (pipeParts[2]) applySkinKey(item, 'SKIN_THEME', pipeParts[2]);
+          if (pipeParts[3]) applySkinKey(item, 'SKIN_ARTWORK', pipeParts[3]);
+          if (pipeParts[4]) applySkinKey(item, 'SKIN_AVATAR', pipeParts[4]);
+          if (pipeParts[5]) applySkinKey(item, 'SKIN_LOCK_LEVEL', pipeParts[5]);
+          if (pipeParts[6]) applySkinKey(item, 'SKIN_TONE', pipeParts[6]);
+          skins.push(item);
+          currentSkin = item;
+        }
+        continue;
+      }
+
+      if (currentSection === 'SPEECH_MENU') {
+        const parsed = parseMenuLine(cleanedLine, 'speech', speechMenu.length);
+        if (parsed) speechMenu.push(parsed);
+      } else if (currentSection === 'ACTION_MENU') {
+        const parsed = parseMenuLine(cleanedLine, 'action', actionMenu.length);
+        if (parsed) actionMenu.push(parsed);
+      } else if (currentSection === 'RELATIONSHIP_LEVELS') {
         const parsed = parseRelationshipLine(cleanedLine, relationshipLevels.length);
         if (parsed) relationshipLevels.push(parsed);
       } else if (currentSection === 'MID_GAME_EVENTS') {
@@ -388,7 +606,10 @@ export function parseWaifuTxt(rawText: string): ParsedWaifuDraft {
     pageBgPreset,
     bluffLines: bluffLines.length > 0 ? bluffLines : undefined,
     fracturedLines: fracturedLines.length > 0 ? fracturedLines : undefined,
-    rematchLines: rematchLines.length > 0 ? rematchLines : undefined
+    rematchLines: rematchLines.length > 0 ? rematchLines : undefined,
+    speechMenu: speechMenu.length > 0 ? speechMenu : undefined,
+    actionMenu: actionMenu.length > 0 ? actionMenu : undefined,
+    skins: skins.length > 0 ? skins : undefined
   };
 }
 
@@ -487,6 +708,59 @@ export function formatWaifuTxt(waifu: WaifuCharacter | ParsedWaifuDraft): string
     bodyBlocks.push(`[REMATCH_LINES]\n${waifu.rematchLines.join('\n')}`);
   }
 
+  if (waifu.speechMenu?.length) {
+    bodyBlocks.push(
+      `[SPEECH_MENU]\n${waifu.speechMenu
+        .map(
+          (it) =>
+            `${it.id} | ${it.tone} | ${it.label} | ${it.text} | ${it.unlockLevel} | ${it.moodEffect ?? 'calm'} | ${it.affectionDelta} | ${it.bluffChanceMod ?? 0} | ${it.eventTriggerBoost ?? 0}${it.fracturedOnly ? ' | fractured' : ''}`
+        )
+        .join('\n')}`
+    );
+  }
+  if (waifu.actionMenu?.length) {
+    bodyBlocks.push(
+      `[ACTION_MENU]\n${waifu.actionMenu
+        .map(
+          (it) =>
+            `${it.id} | ${it.tone} | ${it.label} | ${it.text} | ${it.unlockLevel} | ${it.moodEffect ?? 'calm'} | ${it.affectionDelta} | ${it.bluffChanceMod ?? 0} | ${it.eventTriggerBoost ?? 0}${it.fracturedOnly ? ' | fractured' : ''}`
+        )
+        .join('\n')}`
+    );
+  }
+  if (waifu.skins?.length) {
+    for (const sk of waifu.skins) {
+      if (sk.isDefault && sk.id === 'default') continue;
+      const skLines: string[] = [`[SKIN: ${sk.name}]`];
+      if (sk.accentColor) skLines.push(`SKIN_ACCENT: ${sk.accentColor}`);
+      if (sk.frameBorderColor) skLines.push(`SKIN_FRAME_BORDER: ${sk.frameBorderColor}`);
+      const themeParts = [
+        sk.recommendedPageBgPreset || '',
+        sk.recommendedBoardPreset || '',
+        sk.recommendedPiecePreset || ''
+      ];
+      if (themeParts.some(Boolean)) skLines.push(`SKIN_THEME: ${themeParts.join(', ')}`);
+      if (sk.artworkImage && !sk.artworkImage.startsWith('idb:') && !sk.artworkImage.startsWith('data:')) {
+        skLines.push(`SKIN_ARTWORK: ${sk.artworkImage}`);
+      }
+      if (sk.avatarImage && !sk.avatarImage.startsWith('idb:') && !sk.avatarImage.startsWith('data:')) {
+        skLines.push(`SKIN_AVATAR: ${sk.avatarImage}`);
+      }
+      if (sk.cgImages?.WIN && !sk.cgImages.WIN.startsWith('idb:') && !sk.cgImages.WIN.startsWith('data:')) {
+        skLines.push(`SKIN_CG_WIN: ${sk.cgImages.WIN}`);
+      }
+      if (sk.cgImages?.LOSE && !sk.cgImages.LOSE.startsWith('idb:') && !sk.cgImages.LOSE.startsWith('data:')) {
+        skLines.push(`SKIN_CG_LOSE: ${sk.cgImages.LOSE}`);
+      }
+      if (sk.cgImages?.DRAW && !sk.cgImages.DRAW.startsWith('idb:') && !sk.cgImages.DRAW.startsWith('data:')) {
+        skLines.push(`SKIN_CG_DRAW: ${sk.cgImages.DRAW}`);
+      }
+      if (sk.unlockLevel && sk.unlockLevel > 1) skLines.push(`SKIN_LOCK_LEVEL: ${sk.unlockLevel}`);
+      if (sk.dialogueToneLabel) skLines.push(`SKIN_TONE: ${sk.dialogueToneLabel}`);
+      bodyBlocks.push(skLines.join('\n'));
+    }
+  }
+
   return `${headerLines.join('\n')}\n\n${bodyBlocks.join('\n\n')}\n`;
 }
 
@@ -548,6 +822,12 @@ export function validateWaifuTxtDetailed(rawText: string): DetailedTxtValidation
     const trimmed = lines[i].trim();
     if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//')) continue;
 
+    const namedSkinMatch = trimmed.match(/^\[SKIN\s*:\s*(.+)\]$/i);
+    if (namedSkinMatch) {
+      currentSection = 'SKINS';
+      continue;
+    }
+
     const sectionMatch = trimmed.match(/^\[([A-Za-z0-9_]+)\]$/);
     if (sectionMatch) {
       const key = sectionMatch[1].toUpperCase();
@@ -576,11 +856,48 @@ export function validateWaifuTxtDetailed(rawText: string): DetailedTxtValidation
     }
 
     if (currentSection) {
+      if (currentSection === 'SKINS') {
+        const kv = trimmed.match(/^(SKIN_[A-Z0-9_]+)\s*[:=]\s*(.*)$/i);
+        if (kv) {
+          const skKey = kv[1].toUpperCase();
+          const skVal = kv[2].trim();
+          if (
+            (skKey === 'SKIN_ARTWORK' ||
+              skKey === 'SKIN_AVATAR' ||
+              skKey === 'SKIN_CG_WIN' ||
+              skKey === 'SKIN_CG_LOSE' ||
+              skKey === 'SKIN_CG_DRAW') &&
+            skVal &&
+            !isAttachableMediaRef(skVal)
+          ) {
+            issues.push({
+              line: lineNo,
+              severity: 'warning',
+              message: `Đường dẫn ảnh "${skVal}" chưa có trong bộ nhớ trình duyệt — vẫn giữ metadata skin để bạn gắn file thủ công sau.`,
+              raw: trimmed
+            });
+          }
+          continue;
+        }
+      }
       if (/^(EVENT_CHANCE|EVENT_COOLDOWN|CG_WIN|CG_LOSE|CG_DRAW)\s*[:=]/i.test(trimmed)) {
         continue;
       }
       const cleaned = trimmed.replace(/^[-*•]\s*/, '').trim();
       if (!cleaned) continue;
+
+      if (currentSection === 'SPEECH_MENU' || currentSection === 'ACTION_MENU') {
+        const parts = cleaned.split('|').map((p) => p.trim());
+        if (parts.length < 4) {
+          issues.push({
+            line: lineNo,
+            severity: 'warning',
+            message: `Mục [${currentSection}] cần ít nhất 4 cột "|": id | tone | nhãn | nội dung.`,
+            raw: trimmed
+          });
+        }
+        continue;
+      }
 
       if (currentSection === 'RELATIONSHIP_LEVELS') {
         const parts = cleaned.split('|').map((p) => p.trim());

@@ -548,7 +548,8 @@ export function tryTriggerMidGameEvent(
   difficulty: ConquestDifficulty,
   mood: BotMoodState,
   lastEventId?: string,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  extraEventBoost = 0
 ): MidGameEventDef | null {
   // Never trigger on the very first 3 plies
   if (moveCount < 4) return null;
@@ -558,7 +559,7 @@ export function tryTriggerMidGameEvent(
   const baseChance = typeof waifu.eventChance === 'number' ? waifu.eventChance : 0.16;
   const effectiveChance = Math.max(
     0,
-    Math.min(0.75, baseChance + diffCfg.eventChanceBonus + mood.eventChanceBonus)
+    Math.min(0.85, baseChance + diffCfg.eventChanceBonus + mood.eventChanceBonus + extraEventBoost)
   );
 
   if (rng() > effectiveChance) return null;
@@ -770,12 +771,14 @@ export function tryCreateBluffPrompt(
   playerMaterialAdvantage: number,
   moveCount: number,
   cooldownLeft: number,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  bluffChanceMod = 0
 ): { zone: BluffZone; label: string; line: string } | null {
   if (moveCount < 6 || cooldownLeft > 0) return null;
   const underPressure = evalFromAiCp <= -150 || playerMaterialAdvantage >= 2;
   if (!underPressure) return null;
-  const chance = evalFromAiCp <= -350 ? 0.45 : 0.32;
+  const baseChance = evalFromAiCp <= -350 ? 0.45 : 0.32;
+  const chance = Math.max(0.05, Math.min(0.85, baseChance + bluffChanceMod));
   if (rng() > chance) return null;
   const pool = parseTaggedBluffEntries(waifu);
   const picked = pool[Math.floor(rng() * pool.length)] ?? DEFAULT_BLUFF_LINES[0];
@@ -908,18 +911,35 @@ export function pickFracturedLine(
 
 export function evaluateFracturedOnChat(
   progress: WaifuProgress,
-  intent: ChatIntent
+  intent: ChatIntent,
+  options?: {
+    healGoal?: number;
+    resistChance?: number;
+    rng?: () => number;
+  }
 ): {
   nextProgress: WaifuProgress;
   triggered: FracturedState | null;
   healed: FracturedState | null;
+  resisted?: boolean;
 } {
   const curFrac = progress.fracturedState ?? null;
   let tauntStreak = progress.tauntStreak ?? 0;
+  const healGoal = Math.max(1, options?.healGoal ?? 2);
+  const resistChance = Math.max(0, Math.min(0.9, options?.resistChance ?? 0));
+  const rng = options?.rng ?? Math.random;
 
   if (intent === 'taunt') {
     tauntStreak += 1;
     if (!curFrac && tauntStreak >= 3) {
+      if (resistChance > 0 && rng() < resistChance) {
+        return {
+          nextProgress: { ...progress, tauntStreak: Math.max(0, tauntStreak - 1) },
+          triggered: null,
+          healed: null,
+          resisted: true
+        };
+      }
       const type: FracturedStateType = tauntStreak >= 4 ? 'distant' : 'sulking';
       const created = createFracturedState(
         type,
@@ -948,7 +968,7 @@ export function evaluateFracturedOnChat(
 
   if (curFrac && isSoothing) {
     const nextHeal = (curFrac.healProgress || 0) + 1;
-    if (nextHeal >= 2) {
+    if (nextHeal >= healGoal) {
       return {
         nextProgress: {
           ...progress,
@@ -980,10 +1000,15 @@ export function evaluateFracturedOnChat(
 
 export function evaluateFracturedOnPlayerBlunder(
   progress: WaifuProgress,
-  isBlunder: boolean
+  isBlunder: boolean,
+  options?: {
+    resistChance?: number;
+    rng?: () => number;
+  }
 ): {
   nextProgress: WaifuProgress;
   triggered: FracturedState | null;
+  resisted?: boolean;
 } {
   if (!isBlunder) {
     return {
@@ -992,7 +1017,17 @@ export function evaluateFracturedOnPlayerBlunder(
     };
   }
   const blunderStreak = (progress.blunderStreak ?? 0) + 1;
+  const resistChance = Math.max(0, Math.min(0.9, options?.resistChance ?? 0));
+  const rng = options?.rng ?? Math.random;
+
   if (!progress.fracturedState && blunderStreak >= 3) {
+    if (resistChance > 0 && rng() < resistChance) {
+      return {
+        nextProgress: { ...progress, blunderStreak: Math.max(0, blunderStreak - 1) },
+        triggered: null,
+        resisted: true
+      };
+    }
     const created = createFracturedState(
       'tense',
       `Mắc chuỗi ${blunderStreak} nước Blunder liên tiếp`

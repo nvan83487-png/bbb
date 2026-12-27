@@ -133,6 +133,63 @@ export interface EndGameEventsMap {
   DRAW?: EndGameEventDef;
 }
 
+export type SpeechTone =
+  | 'taunt'
+  | 'compliment'
+  | 'plead'
+  | 'soothe'
+  | 'tease'
+  | 'probe'
+  | 'invite'
+  | 'mindgame';
+
+export type ActionTone =
+  | 'taunt'
+  | 'intimate'
+  | 'tense'
+  | 'board'
+  | 'breath';
+
+export interface InteractionMenuItem {
+  id: string;
+  kind: 'speech' | 'action';
+  tone: SpeechTone | ActionTone;
+  label: string;
+  text: string;
+  unlockLevel: 1 | 2 | 3 | 4 | 5;
+  fracturedOnly?: boolean;
+  moodEffect?: BotMoodType;
+  moodTurns?: number;
+  affectionDelta: number;
+  bluffChanceMod?: number; // -0.25 .. +0.35
+  eventTriggerBoost?: number; // 0 .. +0.35
+  replyHint?: string;
+}
+
+export interface WaifuSkinConfig {
+  id: string;
+  name: string;
+  isDefault?: boolean;
+  artworkImage?: string; // 9:16 portrait artwork (URL, Data URL, or idb:<key>)
+  artworkPosX?: number; // 0..100 (%)
+  artworkPosY?: number; // 0..100 (%)
+  artworkScale?: number; // 1..2
+  avatarImage?: string; // optional 1:1 avatar override
+  accentColor?: string;
+  frameBorderColor?: string;
+  recommendedPageBgPreset?: string;
+  recommendedBoardPreset?: string;
+  recommendedPiecePreset?: PiecePresetId;
+  cgImages?: {
+    WIN?: string;
+    LOSE?: string;
+    DRAW?: string;
+  };
+  dialogueToneLabel?: string;
+  unlockLevel?: number; // 1..5
+  missingMediaRefs?: string[];
+}
+
 export interface WaifuCharacter {
   id: string;
   name: string;
@@ -140,7 +197,7 @@ export interface WaifuCharacter {
   role: string;
   personality: string;
   description: string;
-  avatar: string; // URL, Data URL, or idb:<key>
+  avatar: string; // 1:1 avatar (URL, Data URL, or idb:<key>)
   isDefault?: boolean;
   dialogues: WaifuDialogues;
   accentColor?: string;
@@ -162,6 +219,15 @@ export interface WaifuCharacter {
   bluffLines?: string[];
   fracturedLines?: string[];
   rematchLines?: string[];
+  // Character detail artwork (9:16, separate from 1:1 avatar) & per-character skins/menus
+  artworkImage?: string;
+  artworkPosX?: number;
+  artworkPosY?: number;
+  artworkScale?: number;
+  skins?: WaifuSkinConfig[];
+  activeSkinId?: string;
+  speechMenu?: InteractionMenuItem[];
+  actionMenu?: InteractionMenuItem[];
 }
 
 export type BluffZone = 'kingside' | 'queenside' | 'center' | 'trap';
@@ -206,6 +272,7 @@ export interface WaifuProgress {
   fracturedState?: FracturedState | null;
   tauntStreak?: number;
   blunderStreak?: number;
+  seenUnlockedMenuIds?: string[]; // tracks newly unlocked speech/action choices already viewed
 }
 
 export interface ChatMessage {
@@ -461,6 +528,8 @@ export interface GameResult {
   fracturedHealed?: boolean;
   fracturedTriggeredLabel?: string;
   playerBlunderCount?: number;
+  activeClassBadge?: string;
+  classBonusNote?: string;
 }
 
 export interface MatchStats {
@@ -595,6 +664,22 @@ export interface AchievementProgressState {
   stats: AchievementStats;
 }
 
+export type PlayerClassId =
+  | 'tactician'
+  | 'empath'
+  | 'mindgamer'
+  | 'charmer'
+  | 'stoic';
+
+export interface PlayerClassDef {
+  id: PlayerClassId;
+  name: string;
+  englishName: string;
+  shortDesc: string;
+  passiveLine: string;
+  badgeLabel: string;
+}
+
 export interface PlayerProfile {
   name: string;
   age: string;
@@ -603,6 +688,7 @@ export interface PlayerProfile {
   avatar: string; // URL, Data URL, or idb:<key>
   borderPresetId: string;
   borderConfig?: AvatarBorderConfig;
+  playerClass?: PlayerClassId;
 }
 
 export interface WaifuChessBackupV1 {

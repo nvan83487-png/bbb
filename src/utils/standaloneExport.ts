@@ -7,6 +7,13 @@ import {
   PLAYER_BORDER_PRESETS
 } from './achievements';
 import { SAMPLE_WAIFU_TXT } from '../data/defaultWaifus';
+import {
+  ACTION_TONE_LABELS,
+  DEFAULT_ACTION_MENU,
+  DEFAULT_SPEECH_MENU,
+  SPEECH_TONE_LABELS
+} from '../data/interactionMenus';
+import { PLAYER_CLASSES } from './playerClasses';
 
 /**
  * Generates a complete, self-contained single-file HTML version of Cờ Vua Waifu
@@ -35,6 +42,11 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
   const safeProfileBordersJson = JSON.stringify(PLAYER_BORDER_PRESETS).replace(/</g, '\\u003c');
   const safeDefAchStatsJson = JSON.stringify(createDefaultAchievementStats()).replace(/</g, '\\u003c');
   const safeSampleTxtJson = JSON.stringify(SAMPLE_WAIFU_TXT).replace(/</g, '\\u003c');
+  const safeClassesJson = JSON.stringify(PLAYER_CLASSES).replace(/</g, '\\u003c');
+  const safeSpeechMenuJson = JSON.stringify(DEFAULT_SPEECH_MENU).replace(/</g, '\\u003c');
+  const safeActionMenuJson = JSON.stringify(DEFAULT_ACTION_MENU).replace(/</g, '\\u003c');
+  const safeSpeechLabelsJson = JSON.stringify(SPEECH_TONE_LABELS).replace(/</g, '\\u003c');
+  const safeActionLabelsJson = JSON.stringify(ACTION_TONE_LABELS).replace(/</g, '\\u003c');
 
   return `<!doctype html>
 <html lang="vi">
@@ -170,6 +182,10 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
           <textarea id="lp-bio" rows="2" class="bg-[#111317] border border-[#ebe4d6]/14 rounded-[6px] px-2.5 py-1.5 text-xs text-[#ede8de]"></textarea>
         </label>
         <div>
+          <div class="text-[11px] text-[#9a958b] mb-1.5">Chức nghiệp (tác động thật lên gameplay)</div>
+          <div id="lp-classes" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5"></div>
+        </div>
+        <div>
           <div class="text-[11px] text-[#9a958b] mb-1.5">Viền Avatar người chơi</div>
           <div id="lp-borders" class="grid grid-cols-3 sm:grid-cols-6 gap-1.5"></div>
         </div>
@@ -224,6 +240,126 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
         </div>
       </div>
     </section>
+  </div>
+
+  <!-- Full-screen Character Detail View (z-index 2, opened from List Character) -->
+  <div id="character-detail-view" class="hidden relative z-[2] flex-1 w-full max-w-[1220px] mx-auto px-3 sm:px-5 py-4 flex flex-col gap-4 bg-transparent">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#ebe4d6]/14 pb-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button id="cd-back-btn" type="button" class="py-1.5 px-2.5 rounded-[6px] bg-[#171a20] hover:bg-[#1d2128] border border-[#ebe4d6]/14 text-xs text-[#ede8de] cursor-pointer">← Quay lại danh sách</button>
+        <div class="min-w-0">
+          <h2 id="cd-header-name" class="font-display text-lg font-semibold text-[#ede8de] truncate"></h2>
+          <p id="cd-header-meta" class="font-mono text-[11px] text-[#9a958b] truncate"></p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button id="cd-play-btn" type="button" class="py-1.5 px-3 rounded-[6px] bg-[#c8a96e] hover:bg-[#d4b880] text-[#111317] font-semibold text-xs cursor-pointer">Đấu ngay</button>
+        <button id="cd-export-txt" type="button" class="py-1.5 px-2.5 rounded-[6px] bg-[#171a20] border border-[#ebe4d6]/14 text-[11px] cursor-pointer">Xuất .txt</button>
+        <button id="cd-export-json" type="button" class="py-1.5 px-2.5 rounded-[6px] bg-[#171a20] border border-[#ebe4d6]/14 text-[11px] cursor-pointer">Xuất JSON</button>
+        <label class="py-1.5 px-2.5 rounded-[6px] bg-[#171a20] border border-[#ebe4d6]/14 text-[11px] cursor-pointer">
+          Nhập JSON
+          <input id="cd-import-json" type="file" accept=".json" class="hidden" />
+        </label>
+        <button id="cd-save-btn" type="button" class="py-1.5 px-3 rounded-[6px] bg-[#1d2128] hover:bg-[#252a33] border border-[#c8a96e]/50 text-[#e5cfa0] text-xs font-medium cursor-pointer">Lưu</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <!-- Left: Large 9:16 Portrait Artwork (strictly separate from 1:1 avatar) -->
+      <div class="lg:col-span-4 flex flex-col gap-2.5 bg-[#171a20]/90 border border-[#ebe4d6]/14 rounded-[6px] p-3">
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="font-medium text-[#ede8de]">Artwork 9:16</span>
+          <span id="cd-skin-badge" class="font-mono text-[#c8a96e]">Mặc định</span>
+        </div>
+        <div id="cd-artwork-frame" class="relative w-full aspect-[9/16] rounded-[6px] overflow-hidden bg-[#111317] border border-[#ebe4d6]/14 flex items-center justify-center">
+          <img id="cd-artwork-img" alt="" class="hidden w-full h-full object-cover" />
+          <div id="cd-artwork-empty" class="text-center p-4 space-y-1">
+            <div class="font-display text-3xl text-[#c8a96e]" id="cd-artwork-initial">W</div>
+            <div class="text-[11px] text-[#9a958b]">Chưa có Artwork 9:16</div>
+          </div>
+          <button id="cd-lightbox-btn" type="button" class="hidden absolute bottom-2 right-2 px-2 py-1 rounded-[4px] bg-black/65 border border-[#ebe4d6]/25 text-[10px] text-[#ede8de] cursor-pointer">Phóng to</button>
+        </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <label class="py-1.5 px-2 rounded-[6px] bg-[#1d2128] border border-[#ebe4d6]/14 text-[11px] text-center cursor-pointer">
+            Tải Artwork 9:16
+            <input id="cd-artwork-input" type="file" accept=".png,.jpg,.jpeg,.webp,.svg,.gif,image/*" class="hidden" />
+          </label>
+          <button id="cd-artwork-clear" type="button" class="py-1.5 px-2 rounded-[6px] bg-[#111317] border border-[#ebe4d6]/14 text-[11px] text-[#9a958b] cursor-pointer">Xóa Artwork</button>
+        </div>
+        <div class="space-y-1.5 pt-1 border-t border-[#ebe4d6]/12 text-[10.5px] text-[#9a958b]">
+          <div class="flex items-center gap-2"><span class="w-10">Pos X</span><input id="cd-pos-x" type="range" min="0" max="100" value="50" class="flex-1 accent-[#c8a96e]" /><span id="cd-pos-x-val" class="font-mono w-8 text-right">50%</span></div>
+          <div class="flex items-center gap-2"><span class="w-10">Pos Y</span><input id="cd-pos-y" type="range" min="0" max="100" value="20" class="flex-1 accent-[#c8a96e]" /><span id="cd-pos-y-val" class="font-mono w-8 text-right">20%</span></div>
+          <div class="flex items-center gap-2"><span class="w-10">Zoom</span><input id="cd-scale" type="range" min="1" max="2" step="0.05" value="1" class="flex-1 accent-[#c8a96e]" /><span id="cd-scale-val" class="font-mono w-8 text-right">1.0×</span></div>
+        </div>
+      </div>
+
+      <!-- Right: 4 Underline Tabs -->
+      <div class="lg:col-span-8 bg-[#171a20]/90 border border-[#ebe4d6]/14 rounded-[6px] p-4 flex flex-col gap-3 min-w-0">
+        <div class="flex items-center gap-1 border-b border-[#ebe4d6]/14 overflow-x-auto scroll-thin" role="tablist">
+          <button type="button" data-cd-tab="overview" class="ed-tab is-active">Tổng quan & Chỉ số</button>
+          <button type="button" data-cd-tab="skins" class="ed-tab">Skin / Ngoại trang</button>
+          <button type="button" data-cd-tab="txt" class="ed-tab">Thoại & .txt</button>
+          <button type="button" data-cd-tab="cg" class="ed-tab">CG & Sự kiện</button>
+        </div>
+
+        <div id="cd-pane-overview" class="space-y-3 text-xs">
+          <div class="flex items-center gap-3 p-2.5 rounded-[6px] bg-[#111317] border border-[#ebe4d6]/12">
+            <img id="cd-avatar-preview" alt="" class="w-14 h-14 rounded-[6px] object-cover bg-[#171a20] border border-[#ebe4d6]/18 shrink-0" />
+            <div class="flex-1 min-w-0 space-y-1">
+              <div class="text-[11px] text-[#9a958b]">Avatar 1:1 (riêng biệt với Artwork 9:16)</div>
+              <label class="inline-block py-1 px-2.5 rounded-[4px] bg-[#1d2128] border border-[#ebe4d6]/14 text-[11px] cursor-pointer">
+                Đổi Avatar 1:1
+                <input id="cd-avatar-input" type="file" accept=".png,.jpg,.jpeg,.webp,.svg,.gif,image/*" class="hidden" />
+              </label>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <label class="text-[11px] text-[#9a958b] flex flex-col gap-1">Tên nhân vật
+              <input id="cd-name" type="text" class="bg-[#111317] border border-[#ebe4d6]/14 rounded-[6px] px-2.5 py-1.5 text-xs text-[#ede8de]" />
+            </label>
+            <label class="text-[11px] text-[#9a958b] flex flex-col gap-1">Danh hiệu / Vai trò
+              <input id="cd-role" type="text" class="bg-[#111317] border border-[#ebe4d6]/14 rounded-[6px] px-2.5 py-1.5 text-xs text-[#ede8de]" />
+            </label>
+            <label class="text-[11px] text-[#9a958b] flex flex-col gap-1">ELO (400–3000)
+              <input id="cd-elo" type="number" min="400" max="3000" class="bg-[#111317] border border-[#ebe4d6]/14 rounded-[6px] px-2.5 py-1.5 text-xs text-[#ede8de] font-mono" />
+            </label>
+            <label class="text-[11px] text-[#9a958b] flex flex-col gap-1">Màu nhấn (Hex)
+              <input id="cd-accent" type="text" placeholder="#c8a96e" class="bg-[#111317] border border-[#ebe4d6]/14 rounded-[6px] px-2.5 py-1.5 text-xs text-[#ede8de] font-mono" />
+            </label>
+          </div>
+          <label class="text-[11px] text-[#9a958b] flex flex-col gap-1">Mô tả / Tiểu sử
+            <textarea id="cd-desc" rows="3" class="bg-[#111317] border border-[#ebe4d6]/14 rounded-[6px] px-2.5 py-1.5 text-xs text-[#ede8de]"></textarea>
+          </label>
+        </div>
+
+        <div id="cd-pane-skins" class="hidden space-y-3 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[11px] text-[#9a958b]">Tủ đồ ngoại trang riêng của nhân vật</span>
+            <button id="cd-skin-add" type="button" class="py-1 px-2.5 rounded-[4px] bg-[#c8a96e] text-[#111317] font-semibold text-[11px] cursor-pointer">+ Thêm skin</button>
+          </div>
+          <div id="cd-skin-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+        </div>
+
+        <div id="cd-pane-txt" class="hidden space-y-2.5 text-xs">
+          <div class="text-[11px] text-[#9a958b]">Chỉnh sửa / xem raw .txt (hỗ trợ [SPEECH_MENU], [ACTION_MENU], [SKIN: Tên skin])</div>
+          <textarea id="cd-raw-txt" rows="12" class="w-full bg-[#111317] border border-[#ebe4d6]/14 rounded-[6px] p-2.5 text-[11px] font-mono text-[#ede8de]"></textarea>
+          <div class="flex justify-end">
+            <button id="cd-apply-txt" type="button" class="py-1.5 px-3 rounded-[6px] bg-[#c8a96e] text-[#111317] font-semibold text-xs cursor-pointer">Áp dụng từ .txt</button>
+          </div>
+        </div>
+
+        <div id="cd-pane-cg" class="hidden space-y-3 text-xs">
+          <div class="text-[11px] text-[#9a958b]">Ảnh CG sự kiện kết thúc ván (Thắng / Thua / Hòa)</div>
+          <div id="cd-cg-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Artwork Lightbox -->
+  <div id="cd-lightbox" class="hidden fixed inset-0 z-[70] bg-black/90 flex items-center justify-center p-4">
+    <img id="cd-lightbox-img" alt="" class="max-w-full max-h-[92vh] object-contain rounded-[6px]" />
+    <button id="cd-lightbox-close" type="button" class="absolute top-4 right-4 py-1.5 px-3 rounded-[6px] bg-[#171a20] border border-[#ebe4d6]/25 text-xs text-[#ede8de] cursor-pointer">Đóng</button>
   </div>
 
   <header id="game-header" class="hidden relative z-[2] w-full max-w-[1280px] mx-auto px-3 sm:px-5 pt-2.5 pb-1.5 flex items-center justify-between gap-2 overflow-hidden">
@@ -442,17 +578,29 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
           </div>
           <div id="chat-stream" class="flex-1 min-h-0 overflow-y-auto scroll-thin p-2.5 space-y-2 text-xs"></div>
           <div id="event-log-stream" class="hidden flex-1 min-h-0 overflow-y-auto scroll-thin p-2.5 space-y-2 text-xs"></div>
-          <div id="chat-composer" class="shrink-0 border-t border-[#ebe4d6]/14 p-2 space-y-1.5 bg-[#171a20]">
-            <div class="flex flex-wrap gap-1">
-              <button type="button" data-chip="Hôm nay anh thắng dễ ợt cho mà xem!" class="chip-btn px-2 py-1 rounded bg-white/10 hover:bg-white/15 text-[10.5px] whitespace-nowrap">Khiêu khích</button>
-              <button type="button" data-chip="Thôi năn nỉ nhẹ tay một nước đi mà..." class="chip-btn px-2 py-1 rounded bg-white/10 hover:bg-white/15 text-[10.5px] whitespace-nowrap">Năn nỉ</button>
-              <button type="button" data-chip="Bạn đánh sắc sảo và cuốn hút thật đấy!" class="chip-btn px-2 py-1 rounded bg-white/10 hover:bg-white/15 text-[10.5px] whitespace-nowrap">Khen</button>
-              <button type="button" data-chip="*mỉm cười và rót thêm tách trà*" class="chip-btn px-2 py-1 rounded bg-white/10 hover:bg-white/15 text-[10.5px] whitespace-nowrap">*Mỉm cười*</button>
+          <div id="chat-composer" class="relative shrink-0 border-t border-[#ebe4d6]/14 p-2 space-y-1.5 bg-[#171a20]">
+            <!-- Popover Menu for Lời nói / Hành động -->
+            <div id="chat-menu-popover" class="hidden absolute bottom-full left-0 right-0 mb-1.5 mx-1 z-30 rounded-[6px] bg-[#171a20] border border-[#ebe4d6]/20 shadow-lg flex flex-col max-h-[290px] overflow-hidden">
+              <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-[#ebe4d6]/14 bg-[#111317]">
+                <span id="cmp-title" class="text-[11px] font-semibold text-[#ede8de]">Lời nói</span>
+                <button id="cmp-close" type="button" class="text-[#9a958b] hover:text-white text-xs px-1 cursor-pointer">✕</button>
+              </div>
+              <div class="p-2 border-b border-[#ebe4d6]/12 space-y-1.5">
+                <input id="cmp-search" type="text" placeholder="Tìm nhanh câu thoại / hành động..." class="w-full rounded-[4px] bg-[#111317] border border-[#ebe4d6]/14 px-2 py-1 text-[11px] text-[#ede8de] outline-none focus:border-[#c8a96e]" />
+                <div id="cmp-tones" class="flex flex-wrap gap-1"></div>
+              </div>
+              <div id="cmp-list" class="flex-1 min-h-0 overflow-y-auto scroll-thin p-1.5 space-y-1"></div>
             </div>
-            <div class="text-[10px] text-[#9a958b]">Hành động: dùng <span class="font-mono text-slate-200">*...*</span> hoặc <span class="font-mono text-slate-200">[...]</span> · Tâm trạng tự đổi ELO AI</div>
+            <div class="flex items-center justify-between gap-1.5 flex-wrap">
+              <div class="flex items-center gap-1.5">
+                <button id="btn-open-speech-menu" type="button" class="px-2.5 py-1 rounded-[4px] bg-[#111317] hover:bg-[#1d2128] border border-[#ebe4d6]/16 text-[11px] text-[#ede8de] font-medium cursor-pointer">Lời nói <span id="speech-new-badge" class="hidden text-[#c8a96e] font-mono text-[10px]">· Mới</span></button>
+                <button id="btn-open-action-menu" type="button" class="px-2.5 py-1 rounded-[4px] bg-[#111317] hover:bg-[#1d2128] border border-[#ebe4d6]/16 text-[11px] text-[#ede8de] font-medium cursor-pointer">Hành động <span id="action-new-badge" class="hidden text-[#c8a96e] font-mono text-[10px]">· Mới</span></button>
+              </div>
+              <span class="text-[10px] text-[#9a958b]">Hoặc gõ <span class="font-mono text-slate-200">*...*</span></span>
+            </div>
             <form id="chat-form" class="flex gap-1.5">
               <input id="chat-input" type="text" placeholder="Nhập lời nói hoặc *hành động*..." class="flex-1 min-w-0 rounded-[6px] bg-[#111317] border border-[#ebe4d6]/18 px-2.5 py-1.5 text-xs outline-none focus:border-[#c8a96e]" />
-              <button type="submit" class="px-3.5 py-1.5 rounded-[6px] bg-[#c8a96e] hover:bg-[#d8bc85] text-xs font-medium shrink-0">Gửi</button>
+              <button type="submit" class="px-3.5 py-1.5 rounded-[6px] bg-[#c8a96e] hover:bg-[#d8bc85] text-[#111317] text-xs font-semibold shrink-0 cursor-pointer">Gửi</button>
             </form>
           </div>
         </div>
@@ -1535,10 +1683,23 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
       const SA_PROFILE_BORDERS = ${safeProfileBordersJson};
       const SA_DEFAULT_ACH_STATS = ${safeDefAchStatsJson};
       const SA_SAMPLE_TXT = ${safeSampleTxtJson};
+      const SA_PLAYER_CLASSES = ${safeClassesJson};
+      const SA_SPEECH_MENU = ${safeSpeechMenuJson};
+      const SA_ACTION_MENU = ${safeActionMenuJson};
+      const SA_SPEECH_LABELS = ${safeSpeechLabelsJson};
+      const SA_ACTION_LABELS = ${safeActionLabelsJson};
       const SA_RARITY = { common:{ l:'Thường', c:'text-[#9a958b]' }, rare:{ l:'Hiếm', c:'text-[#7ea88c]' }, epic:{ l:'Sử thi', c:'text-[#c8a96e]' }, legendary:{ l:'Huyền thoại', c:'text-[#e0a29e]' } };
 
       let viewMode = 'lobby';
       let lobbyTab = 'play';
+      let detailWaifuId = null;
+      let detailTab = 'overview';
+      let openMenuKind = null;
+      let menuToneFilter = 'all';
+      let menuSearchQuery = '';
+      let pendingMenuItem = null;
+      let menuBluffMod = 0;
+      let menuEventBoost = 0;
       let achStatusFilter = 'all';
       let achCatFilter = 'all';
       let achQuery = '';
@@ -1608,17 +1769,48 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
         Object.values(stats || {}).forEach(s => { w += (s.wins||0); d += (s.draws||0); l += (s.losses||0); });
         return { w, d, l };
       }
+      function getPlayerClassDef(id) {
+        return SA_PLAYER_CLASSES.find(c => c.id === (id || playerProfile.playerClass)) || SA_PLAYER_CLASSES[0];
+      }
+      function getCurrentLevel(w) {
+        const p = getProg(w.id);
+        const lvls = (w.relationshipLevels && w.relationshipLevels.length >= 5) ? w.relationshipLevels : DEFAULT_LEVELS;
+        let cur = 1;
+        lvls.forEach(lv => { if ((p.affection || 0) >= lv.threshold) cur = lv.level; });
+        return cur;
+      }
+      function getEffectiveWaifuVisuals(w) {
+        const skins = Array.isArray(w.skins) && w.skins.length ? w.skins : [{ id:'default', name:'Mặc định', isDefault:true, artworkImage:w.artworkImage||'', artworkPosX:w.artworkPosX!=null?w.artworkPosX:50, artworkPosY:w.artworkPosY!=null?w.artworkPosY:20, artworkScale:w.artworkScale!=null?w.artworkScale:1, avatarImage:w.avatar||'', accentColor:w.accentColor||'#c8a96e' }];
+        const active = (w.activeSkinId && skins.find(s => s.id === w.activeSkinId)) || skins[0];
+        const isCustom = active && !active.isDefault && active.id !== 'default';
+        return {
+          skins, active,
+          avatarRef: (isCustom && active.avatarImage) ? active.avatarImage : (w.avatar || ''),
+          artworkRef: (isCustom && active.artworkImage) ? active.artworkImage : (active.artworkImage || w.artworkImage || ''),
+          posX: active.artworkPosX != null ? active.artworkPosX : (w.artworkPosX != null ? w.artworkPosX : 50),
+          posY: active.artworkPosY != null ? active.artworkPosY : (w.artworkPosY != null ? w.artworkPosY : 20),
+          scale: active.artworkScale != null ? active.artworkScale : (w.artworkScale != null ? w.artworkScale : 1),
+          cgWin: (active.cgImages && active.cgImages.WIN) || (w.cgImages && w.cgImages.WIN),
+          cgLose: (active.cgImages && active.cgImages.LOSE) || (w.cgImages && w.cgImages.LOSE),
+          cgDraw: (active.cgImages && active.cgImages.DRAW) || (w.cgImages && w.cgImages.DRAW)
+        };
+      }
       function syncViewMode() {
         const isL = viewMode === 'lobby';
+        const isC = viewMode === 'character';
+        const isG = viewMode === 'game';
         document.getElementById('lobby-screen').classList.toggle('hidden', !isL);
-        document.getElementById('game-header').classList.toggle('hidden', isL);
-        document.getElementById('game-main').classList.toggle('hidden', isL);
+        document.getElementById('character-detail-view').classList.toggle('hidden', !isC);
+        document.getElementById('game-header').classList.toggle('hidden', !isG);
+        document.getElementById('game-main').classList.toggle('hidden', !isG);
         if (isL) renderLobby();
+        if (isC) renderCharacterDetail();
       }
       function renderLobbySummaryAndAch() {
         const wdl = getTotalWdl();
         const unCount = Object.keys(achState.unlocked || {}).length;
-        document.getElementById('lobby-summary').textContent = wdl.w + 'T / ' + wdl.d + 'H / ' + wdl.l + 'B · ' + unCount + '/100 thành tựu';
+        const cls = getPlayerClassDef();
+        document.getElementById('lobby-summary').textContent = cls.badgeLabel + ' · ' + wdl.w + 'T / ' + wdl.d + 'H / ' + wdl.l + 'B · ' + unCount + '/100 thành tựu';
         document.getElementById('lobby-ach-count').textContent = unCount + '/100';
         document.getElementById('lp-wdl').textContent = wdl.w + ' / ' + wdl.d + ' / ' + wdl.l;
         document.getElementById('lp-ach').textContent = unCount + ' / 100';
@@ -1701,6 +1893,27 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
         document.getElementById('lp-age').value = playerProfile.age || '';
         document.getElementById('lp-title').value = playerProfile.title || '';
         document.getElementById('lp-bio').value = playerProfile.bio || '';
+        const clsBox = document.getElementById('lp-classes');
+        if (clsBox) {
+          clsBox.textContent = '';
+          const curCls = (playerProfile.playerClass || 'tactician');
+          SA_PLAYER_CLASSES.forEach(c => {
+            const btn = document.createElement('button'); btn.type = 'button';
+            btn.className = 'text-left p-2 rounded-[6px] border cursor-pointer ' + (curCls === c.id ? 'bg-[#1d2128] border-[#c8a96e]' : 'bg-[#111317] border-[#ebe4d6]/12 hover:border-[#ebe4d6]/30');
+            const nm = document.createElement('div'); nm.className = 'text-[11px] font-semibold text-[#ede8de]'; nm.textContent = c.name;
+            const ds = document.createElement('div'); ds.className = 'text-[9.5px] text-[#9a958b] mt-0.5 leading-snug'; ds.textContent = c.passiveLine;
+            btn.appendChild(nm); btn.appendChild(ds);
+            btn.onclick = () => {
+              playerProfile.playerClass = c.id;
+              idb.putLib('playerProfile', playerProfile).catch(()=>{});
+              try { localStorage.setItem('wc_sa_profile', JSON.stringify(playerProfile)); } catch {}
+              renderLobbySummaryAndAch();
+              renderLobbyProfile();
+              showToast('Chức nghiệp: ' + c.name, c.shortDesc);
+            };
+            clsBox.appendChild(btn);
+          });
+        }
         const bBox = document.getElementById('lp-borders'); bBox.textContent = '';
         SA_PROFILE_BORDERS.forEach(pr => {
           const btn = document.createElement('button'); btn.type = 'button';
@@ -1714,9 +1927,11 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
         const box = document.getElementById('lc-list'); box.textContent = '';
         waifus.forEach(w => {
           const st = getStat(w.id), p = getProg(w.id);
+          const vis = getEffectiveWaifuVisuals(w);
           const card = document.createElement('div'); card.className = 'p-3 rounded-[6px] bg-[#111317] border border-[#ebe4d6]/14 flex flex-col gap-2';
-          const top = document.createElement('div'); top.className = 'flex items-center gap-2.5';
-          const img = document.createElement('img'); img.src = resolveUrl(w.avatar) || ''; img.alt = ''; img.className = 'w-11 h-11 rounded-[4px] object-cover border border-[#ebe4d6]/16 shrink-0';
+          const top = document.createElement('div'); top.className = 'flex items-center gap-2.5 cursor-pointer';
+          top.onclick = () => { detailWaifuId = w.id; detailTab = 'overview'; viewMode = 'character'; syncViewMode(); };
+          const img = document.createElement('img'); img.src = resolveUrl(vis.avatarRef) || ''; img.alt = ''; img.className = 'w-11 h-11 rounded-[4px] object-cover border border-[#ebe4d6]/16 shrink-0';
           const info = document.createElement('div'); info.className = 'min-w-0 flex-1';
           const nm = document.createElement('div'); nm.className = 'text-xs font-semibold text-[#ede8de] truncate'; nm.textContent = w.name;
           const meta = document.createElement('div'); meta.className = 'font-mono text-[10px] text-[#9a958b] truncate'; meta.textContent = 'ELO ' + w.elo + ' · ' + st.wins + 'T/' + st.draws + 'H/' + st.losses + 'B · ♥ ' + (p.affection||0);
@@ -1725,6 +1940,9 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
           const mkBtn = (txt, cls, fn) => { const b = document.createElement('button'); b.type='button'; b.textContent=txt; b.className='py-1 px-2 rounded-[4px] text-[10px] border cursor-pointer ' + cls; b.onclick=fn; return b; };
           acts.appendChild(mkBtn('Chơi ngay', 'bg-[#c8a96e] text-[#111317] border-[#c8a96e] font-semibold', () => {
             activeId = w.id; localStorage.setItem('wc_sa_active', activeId); viewMode = 'game'; syncViewMode(); startNewGame(sidePref);
+          }));
+          acts.appendChild(mkBtn('Chi tiết / Sửa', 'bg-[#1d2128] text-[#ede8de] border-[#ebe4d6]/16', () => {
+            detailWaifuId = w.id; detailTab = 'overview'; viewMode = 'character'; syncViewMode();
           }));
           acts.appendChild(mkBtn('Viền', 'bg-[#171a20] text-[#ede8de] border-[#ebe4d6]/14', () => { activeId = w.id; openBorder(); }));
           acts.appendChild(mkBtn(lcResetConfirmId === w.id ? 'Xác nhận reset?' : 'Reset tình cảm', lcResetConfirmId === w.id ? 'bg-amber-700/40 text-amber-100 border-amber-400/50' : 'bg-[#171a20] text-[#9a958b] border-[#ebe4d6]/14', () => {
@@ -1919,9 +2137,10 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
         document.getElementById('d-turn-state').textContent = thinking ? thinkingLabel : slidingMove ? 'Đang đi quân...' : gameOver ? 'Kết thúc' : 'Lượt bạn';
 
         const topColor = flipped ? 'w' : 'b', botColor = flipped ? 'b' : 'w';
-        document.getElementById('top-player-name').textContent = topColor === playerColor ? 'Bạn' : w.name;
+        const pBadge = (playerProfile.name || 'Bạn') + ' · ' + getPlayerClassDef().badgeLabel;
+        document.getElementById('top-player-name').textContent = topColor === playerColor ? pBadge : w.name;
         document.getElementById('top-player-color').textContent = topColor === 'w' ? 'Trắng' : 'Đen';
-        document.getElementById('bot-player-name').textContent = botColor === playerColor ? 'Bạn' : w.name;
+        document.getElementById('bot-player-name').textContent = botColor === playerColor ? pBadge : w.name;
         document.getElementById('bot-player-color').textContent = botColor === 'w' ? 'Trắng' : 'Đen';
 
         const ev = evalBoard(chess);
@@ -2328,13 +2547,27 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
           pushLog(w.id, 'Tổng kết tâm lý chiến', genuineBluffs + ' bluff thật · ' + truthfulCount + ' nói thật. Mở Game Review để xem.');
         }
 
+        // Player Class end-game affection passive
+        const activeCls = playerProfile.playerClass || 'tactician';
+        let classBonusNote = '';
+        if (!p.lockedRouteLevel && !fracBlocked) {
+          let extra = 0;
+          if (activeCls === 'tactician' && outcome === 'win' && playerBlunderCount === 0) { extra = 6; classBonusNote = 'Học giả cờ: +6 (0 blunder)'; }
+          else if (activeCls === 'mindgamer' && outcome === 'win' && bluffMoves.length > 0) { extra = 5; classBonusNote = 'Kẻ thao túng: +5 (phá Bluff)'; }
+          else if (activeCls === 'charmer' && (outcome === 'win' || outcome === 'draw' || gameFlags.isRematch)) { extra = Math.max(1, Math.round(delta * 0.2)); classBonusNote = 'Lãng khách: +' + extra + ' (+20%)'; }
+          if (extra > 0) { delta += extra; p.affection = Math.max(0, p.affection + extra); progress[w.id] = p; saveStore('wc_sa_progress', progress); }
+        }
+
         const wKey = outcome === 'win' ? 'LOSE' : outcome === 'loss' ? 'WIN' : 'DRAW';
         const line = pickLine(w, wKey);
         currentDialogue = { label: outcome === 'win' ? 'Bối rối' : outcome === 'draw' ? 'Bất phân' : 'Chiến thắng', text: line };
         pushLog(w.id, 'Kết thúc ván (' + (outcome === 'win' ? 'Thắng' : outcome === 'draw' ? 'Hòa' : 'Thua') + ')', (fracBlocked ? ('Tạm khóa +thân mật (' + p.fracturedState.label + ')') : p.lockedRouteLevel ? ('Đang khóa Mốc ' + p.lockedRouteLevel) : ('+' + delta + ' Thân mật')) + ' · ' + reason);
 
-        document.getElementById('go-avatar').src = resolveUrl(w.avatar) || '';
-        const cgEl = document.getElementById('go-cg'), cgUrl = resolveUrl(w.cgImages && w.cgImages[wKey]);
+        const endVis = getEffectiveWaifuVisuals(w);
+        document.getElementById('go-avatar').src = resolveUrl(endVis.avatarRef) || '';
+        const cgEl = document.getElementById('go-cg');
+        const skinCg = wKey === 'WIN' ? endVis.cgWin : wKey === 'LOSE' ? endVis.cgLose : endVis.cgDraw;
+        const cgUrl = resolveUrl(skinCg || (w.cgImages && w.cgImages[wKey]));
         if (cgUrl) { cgEl.src = cgUrl; cgEl.classList.remove('hidden'); } else cgEl.classList.add('hidden');
         document.getElementById('go-event-title').textContent = (w.endEvents && w.endEvents[wKey] && w.endEvents[wKey].title) || w.name;
         document.getElementById('go-title').textContent = outcome === 'win' ? 'Chiến thắng!' : outcome === 'draw' ? 'Hòa cờ' : 'Bạn đã thua';
@@ -2350,6 +2583,7 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
         const notes = [];
         if (fracHealed) notes.push('✨ Ván thắng 0 blunder đã hóa giải trạng thái rạn nứt!');
         if (bluffMoves.length > 0) notes.push('🎭 Tâm lý chiến: ' + genuineBluffs + ' bluff thật / ' + truthfulCount + ' nói thật.');
+        if (classBonusNote) notes.push('Chức nghiệp · ' + classBonusNote);
         if (notes.length) { extraEl.textContent = notes.join(' · '); extraEl.classList.remove('hidden'); }
         else extraEl.classList.add('hidden');
 
@@ -2647,14 +2881,26 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
         return s.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/đ/g, 'd').trim();
       }
       function hasKw(padded, list) { return list.some(k => padded.includes(' ' + normVN(k) + ' ')); }
-      function handleChat(text) {
+      function handleChat(text, menuItem) {
         const t = text.trim(); if (!t) return;
         const w = getActive(), p = getProg(w.id);
-        const isAct = /^\\*[^*]+\\*$/.test(t) || /^\\[[^\\]]+\\]$/.test(t);
+        const activeCls = playerProfile.playerClass || 'tactician';
+        const healGoal = activeCls === 'empath' ? 1 : 2;
+        const resistChance = activeCls === 'stoic' ? 0.4 : 0;
+        const isAct = menuItem ? (menuItem.kind === 'action') : (/^\\*[^*]+\\*$/.test(t) || /^\\[[^\\]]+\\]$/.test(t));
         const low = ' ' + t.toLowerCase().replace(/[.,!?;:"'()\\[\\]{}*~]/g, ' ').replace(/\\s+/g, ' ').trim() + ' ';
         const norm = ' ' + normVN(t).replace(/[^a-z0-9\\s]/g, ' ').replace(/\\s+/g, ' ').trim() + ' ';
         let cat = 'CHAT_CASUAL', nextMood = MOOD_PRESETS.calm, aff = 1;
-        if (low.includes(' yếu ') || hasKw(norm, ['ga','non','noob','ez','de ot','de qua','kem','khinh','chan qua','danh yeu','qua yeu'])) {
+        if (menuItem) {
+          if (menuItem.tone === 'taunt') cat = 'CHAT_TAUNT';
+          else if (menuItem.tone === 'plead') cat = 'CHAT_PLEAD';
+          else if (menuItem.tone === 'compliment' || menuItem.tone === 'soothe' || menuItem.tone === 'intimate') cat = 'CHAT_COMPLIMENT';
+          else if (isAct) cat = 'CHAT_ACTION';
+          if (menuItem.moodEffect && MOOD_PRESETS[menuItem.moodEffect]) nextMood = MOOD_PRESETS[menuItem.moodEffect];
+          if (typeof menuItem.affectionDelta === 'number') aff = menuItem.affectionDelta;
+          if (menuItem.bluffChanceMod) menuBluffMod = Math.max(-0.25, Math.min(0.45, menuBluffMod + menuItem.bluffChanceMod));
+          if (menuItem.eventTriggerBoost) menuEventBoost = Math.max(0, Math.min(0.35, menuEventBoost + menuItem.eventTriggerBoost));
+        } else if (low.includes(' yếu ') || hasKw(norm, ['ga','non','noob','ez','de ot','de qua','kem','khinh','chan qua','danh yeu','qua yeu'])) {
           cat = 'CHAT_TAUNT'; nextMood = Math.random() < 0.55 ? MOOD_PRESETS.hurt : MOOD_PRESETS.annoyed; aff = -1;
         } else if (hasKw(norm, ['nan ni','xin','tha','nhuong','nhe tay','thuong','dung ep','please'])) {
           cat = 'CHAT_PLEAD'; nextMood = MOOD_PRESETS.flustered; aff = 1;
@@ -2663,33 +2909,49 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
         } else if (isAct) {
           cat = 'CHAT_ACTION'; nextMood = MOOD_PRESETS.flustered; aff = 1;
         }
+        // Class chat affection modifiers
+        if (activeCls === 'empath' && aff > 0) {
+          aff = Math.max(aff + 1, Math.round(aff * 1.25));
+        } else if (activeCls === 'mindgamer' && (cat === 'CHAT_TAUNT' || (menuItem && menuItem.tone === 'mindgame')) && aff < 0) {
+          aff = 0;
+        }
         const pool = (w.chatDialogues && w.chatDialogues[cat] && w.chatDialogues[cat].length) ? w.chatDialogues[cat] : ['Ừm… tôi nghe rồi đây!'];
         let reply = pool[Math.floor(Math.random() * pool.length)];
-        let lbl = nextMood.label + (nextMood.type === 'calm' ? '' : ' (2)');
+        let moodTurns = nextMood.type === 'calm' ? 0 : 2;
+        if (moodTurns > 0) {
+          if (activeCls === 'stoic' && (nextMood.type === 'annoyed' || nextMood.type === 'hurt')) moodTurns = Math.max(1, moodTurns - 1);
+          if (activeCls === 'charmer' && (nextMood.type === 'hyped' || nextMood.type === 'flustered')) moodTurns += 1;
+        }
+        let lbl = nextMood.label + (moodTurns === 0 ? '' : (' (' + moodTurns + ')'));
         const isSoothing = cat === 'CHAT_COMPLIMENT' || cat === 'CHAT_PLEAD' || cat === 'CHAT_ACTION';
         if (cat === 'CHAT_TAUNT') {
           p.tauntStreak = (p.tauntStreak || 0) + 1;
           if (!p.fracturedState && p.tauntStreak >= 3) {
-            const ft = p.tauntStreak >= 4 ? 'distant' : 'sulking';
-            p.fracturedState = { type:ft, label:FRAC_THEME[ft].label, reason:'Bị khiêu khích liên tục ' + p.tauntStreak + ' lần', reliefGoal:'Dỗ 2 câu khen/năn nỉ hoặc thắng 0 blunder', healProgress:0 };
-            const fPool = DEFAULT_FRAC_LINES[ft];
-            reply = fPool[Math.floor(Math.random() * fPool.length)];
-            lbl = 'Rạn nứt · ' + p.fracturedState.label;
-            pushLog(w.id, 'Rạn nứt: ' + p.fracturedState.label, p.fracturedState.reason);
+            if (resistChance > 0 && Math.random() < resistChance) {
+              p.tauntStreak = Math.max(0, p.tauntStreak - 1);
+              showToast('Kiên nhẫn', 'Đã kháng trạng thái rạn nứt!');
+            } else {
+              const ft = p.tauntStreak >= 4 ? 'distant' : 'sulking';
+              p.fracturedState = { type:ft, label:FRAC_THEME[ft].label, reason:'Bị khiêu khích liên tục ' + p.tauntStreak + ' lần', reliefGoal:'Dỗ ' + healGoal + ' câu thiện chí hoặc thắng 0 blunder', healProgress:0 };
+              const fPool = DEFAULT_FRAC_LINES[ft];
+              reply = fPool[Math.floor(Math.random() * fPool.length)];
+              lbl = 'Rạn nứt · ' + p.fracturedState.label;
+              pushLog(w.id, 'Rạn nứt: ' + p.fracturedState.label, p.fracturedState.reason);
+            }
           }
         } else if (isSoothing) {
           p.tauntStreak = 0;
           if (p.fracturedState) {
             p.fracturedState.healProgress = (p.fracturedState.healProgress || 0) + 1;
-            if (p.fracturedState.healProgress >= 2) {
+            if (p.fracturedState.healProgress >= healGoal) {
               pushLog(w.id, 'Hóa giải rạn nứt', 'Đã làm dịu ' + p.fracturedState.label);
               p.fracturedState = null; p.blunderStreak = 0; lbl = 'Đã nguôi giận';
             } else {
-              lbl = p.fracturedState.label + ' · Dỗ ' + p.fracturedState.healProgress + '/2';
+              lbl = p.fracturedState.label + ' · Dỗ ' + p.fracturedState.healProgress + '/' + healGoal;
             }
           }
         }
-        mood = Object.assign({ turns: nextMood.type === 'calm' ? 0 : 2 }, nextMood);
+        mood = Object.assign({ turns: moodTurns }, nextMood);
         const effAff = (p.fracturedState && aff > 0) ? 0 : aff;
         if (!p.lockedRouteLevel) { p.affection = Math.max(0, p.affection + effAff); }
         progress[w.id] = p; saveStore('wc_sa_progress', progress);
@@ -2707,7 +2969,176 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
           if (lbl === 'Đã nguôi giận') s.fracturedHealed++;
           s.maxAffectionReached = Math.max(s.maxAffectionReached, p.affection || 0);
         });
+        pendingMenuItem = null;
         renderAll();
+      }
+
+      // === 2 Separated Chat Choice Menus (Lời nói & Hành động) ===
+      function getMenuPool(kind, w) {
+        const custom = kind === 'speech' ? w.speechMenu : w.actionMenu;
+        return (Array.isArray(custom) && custom.length) ? custom : (kind === 'speech' ? SA_SPEECH_MENU : SA_ACTION_MENU);
+      }
+      function isMenuUnlocked(item, lvl, frac) {
+        if (item.fracturedOnly) return Boolean(frac);
+        return lvl >= (item.unlockLevel || 1);
+      }
+      function renderChatMenuPopover() {
+        const pop = document.getElementById('chat-menu-popover');
+        if (!openMenuKind) { pop.classList.add('hidden'); return; }
+        pop.classList.remove('hidden');
+        const w = getActive(), p = getProg(w.id);
+        const lvl = getCurrentLevel(w), frac = p.fracturedState || null;
+        const labels = openMenuKind === 'speech' ? SA_SPEECH_LABELS : SA_ACTION_LABELS;
+        document.getElementById('cmp-title').textContent = openMenuKind === 'speech' ? 'Menu Lời nói' : 'Menu Hành động';
+        const tonesBox = document.getElementById('cmp-tones'); tonesBox.textContent = '';
+        ['all', ...Object.keys(labels)].forEach(tk => {
+          const b = document.createElement('button'); b.type = 'button';
+          b.textContent = tk === 'all' ? 'Tất cả' : labels[tk];
+          b.className = 'px-1.5 py-0.5 rounded-[4px] border text-[10px] cursor-pointer ' + (menuToneFilter === tk ? 'bg-[#c8a96e] text-[#111317] border-[#c8a96e] font-semibold' : 'bg-[#111317] text-[#9a958b] border-[#ebe4d6]/14');
+          b.onclick = () => { menuToneFilter = tk; renderChatMenuPopover(); };
+          tonesBox.appendChild(b);
+        });
+        const list = document.getElementById('cmp-list'); list.textContent = '';
+        const q = (menuSearchQuery || '').trim().toLowerCase();
+        const items = getMenuPool(openMenuKind, w).filter(it => {
+          if (menuToneFilter !== 'all' && it.tone !== menuToneFilter) return false;
+          if (q && !((it.label + ' ' + it.text + ' ' + (it.effectHint||'')).toLowerCase().includes(q))) return false;
+          return true;
+        });
+        const seen = new Set(p.seenUnlockedMenuIds || []);
+        items.forEach(it => {
+          const unlocked = isMenuUnlocked(it, lvl, frac);
+          const isNew = unlocked && !seen.has(it.id) && ((it.unlockLevel || 1) >= 2 || it.fracturedOnly);
+          const row = document.createElement('div');
+          row.className = 'flex items-center gap-1.5 p-1.5 rounded-[4px] border ' + (unlocked ? 'bg-[#111317] border-[#ebe4d6]/12 hover:border-[#c8a96e]/50' : 'bg-[#111317]/50 border-[#ebe4d6]/8 opacity-60');
+          const mainBtn = document.createElement('button'); mainBtn.type = 'button'; mainBtn.disabled = !unlocked;
+          mainBtn.className = 'flex-1 min-w-0 text-left cursor-pointer disabled:cursor-not-allowed';
+          const top = document.createElement('div'); top.className = 'flex items-center gap-1.5 text-[11px] font-medium text-[#ede8de]';
+          top.textContent = (unlocked ? '' : '🔒 ') + it.label + (isNew ? ' · Mới' : '');
+          const sub = document.createElement('div'); sub.className = 'text-[10px] text-[#9a958b] truncate';
+          sub.textContent = unlocked ? it.text : (it.fracturedOnly ? 'Chỉ mở khi đang rạn nứt' : ('Cần Mốc ' + it.unlockLevel));
+          mainBtn.appendChild(top); mainBtn.appendChild(sub);
+          mainBtn.onclick = () => {
+            if (!unlocked) return;
+            document.getElementById('chat-input').value = it.text;
+            pendingMenuItem = it;
+            if (!seen.has(it.id)) { (p.seenUnlockedMenuIds = p.seenUnlockedMenuIds || []).push(it.id); progress[w.id] = p; saveStore('wc_sa_progress', progress); }
+            openMenuKind = null; renderChatMenuPopover();
+            document.getElementById('chat-input').focus();
+          };
+          row.appendChild(mainBtn);
+          if (unlocked) {
+            const qBtn = document.createElement('button'); qBtn.type = 'button'; qBtn.textContent = 'Gửi';
+            qBtn.className = 'px-2 py-1 rounded-[4px] bg-[#c8a96e] text-[#111317] text-[10px] font-semibold shrink-0 cursor-pointer';
+            qBtn.onclick = () => {
+              if (!seen.has(it.id)) { (p.seenUnlockedMenuIds = p.seenUnlockedMenuIds || []).push(it.id); progress[w.id] = p; saveStore('wc_sa_progress', progress); }
+              openMenuKind = null; renderChatMenuPopover();
+              handleChat(it.text, it);
+            };
+            row.appendChild(qBtn);
+          }
+          list.appendChild(row);
+        });
+        if (!items.length) {
+          const empty = document.createElement('div'); empty.className = 'text-[11px] text-[#9a958b] text-center py-4'; empty.textContent = 'Không tìm thấy mục phù hợp.';
+          list.appendChild(empty);
+        }
+      }
+
+      // === Full-screen Character Detail View & Skins Wardrobe ===
+      function getDetailWaifu() {
+        return (detailWaifuId && waifus.find(x => x.id === detailWaifuId)) || getActive();
+      }
+      function renderCharacterDetail() {
+        const w = getDetailWaifu();
+        const vis = getEffectiveWaifuVisuals(w);
+        document.getElementById('cd-header-name').textContent = w.name;
+        document.getElementById('cd-header-meta').textContent = 'ELO ' + w.elo + ' · ' + (w.role || '') + ' · ' + vis.skins.length + ' skin';
+        document.getElementById('cd-skin-badge').textContent = vis.active.name || 'Mặc định';
+        document.getElementById('cd-artwork-initial').textContent = (w.name || 'W').charAt(0).toUpperCase();
+        const artUrl = resolveUrl(vis.artworkRef);
+        const artImg = document.getElementById('cd-artwork-img'), artEmp = document.getElementById('cd-artwork-empty'), lbBtn = document.getElementById('cd-lightbox-btn');
+        if (artUrl) {
+          artImg.src = artUrl; artImg.classList.remove('hidden'); artEmp.classList.add('hidden'); lbBtn.classList.remove('hidden');
+          artImg.style.objectPosition = vis.posX + '% ' + vis.posY + '%';
+          artImg.style.transform = 'scale(' + vis.scale + ')';
+        } else {
+          artImg.classList.add('hidden'); artEmp.classList.remove('hidden'); lbBtn.classList.add('hidden');
+        }
+        document.getElementById('cd-pos-x').value = vis.posX; document.getElementById('cd-pos-x-val').textContent = vis.posX + '%';
+        document.getElementById('cd-pos-y').value = vis.posY; document.getElementById('cd-pos-y-val').textContent = vis.posY + '%';
+        document.getElementById('cd-scale').value = vis.scale; document.getElementById('cd-scale-val').textContent = Number(vis.scale).toFixed(1) + '×';
+        document.querySelectorAll('[data-cd-tab]').forEach(b => b.classList.toggle('is-active', b.dataset.cdTab === detailTab));
+        ['overview','skins','txt','cg'].forEach(t => document.getElementById('cd-pane-' + t).classList.toggle('hidden', t !== detailTab));
+        document.getElementById('cd-avatar-preview').src = resolveUrl(vis.avatarRef) || '';
+        document.getElementById('cd-name').value = w.name || '';
+        document.getElementById('cd-role').value = w.role || '';
+        document.getElementById('cd-elo').value = w.elo || 1400;
+        document.getElementById('cd-accent').value = w.accentColor || '#c8a96e';
+        document.getElementById('cd-desc').value = w.description || '';
+        const skinList = document.getElementById('cd-skin-list'); skinList.textContent = '';
+        vis.skins.forEach(sk => {
+          const isAct = sk.id === vis.active.id;
+          const card = document.createElement('div');
+          card.className = 'p-2.5 rounded-[6px] border flex flex-col gap-1.5 ' + (isAct ? 'bg-[#1d2128] border-[#c8a96e]' : 'bg-[#111317] border-[#ebe4d6]/12');
+          const row = document.createElement('div'); row.className = 'flex items-center justify-between gap-2';
+          const nm = document.createElement('div'); nm.className = 'text-xs font-semibold text-[#ede8de] truncate'; nm.textContent = sk.name + (isAct ? ' (Đang dùng)' : '');
+          row.appendChild(nm); card.appendChild(row);
+          const acts = document.createElement('div'); acts.className = 'flex flex-wrap gap-1';
+          const mk = (txt, fn) => { const b = document.createElement('button'); b.type='button'; b.textContent=txt; b.className='px-2 py-0.5 rounded-[4px] bg-[#171a20] border border-[#ebe4d6]/16 text-[10px] cursor-pointer'; b.onclick=fn; return b; };
+          if (!isAct) acts.appendChild(mk('Dùng Artwork', () => { w.activeSkinId = sk.id; saveStore('wc_sa_waifus', waifus); renderCharacterDetail(); renderAll(); }));
+          acts.appendChild(mk('Nhân bản', () => {
+            const copy = Object.assign({}, sk, { id:'skin-'+Date.now(), name:sk.name+' (Bản sao)', isDefault:false });
+            w.skins = vis.skins.concat([copy]); saveStore('wc_sa_waifus', waifus); renderCharacterDetail();
+          }));
+          if (!sk.isDefault && vis.skins.length > 1) {
+            acts.appendChild(mk('Xóa', () => {
+              w.skins = vis.skins.filter(x => x.id !== sk.id);
+              if (w.activeSkinId === sk.id) w.activeSkinId = w.skins[0].id;
+              saveStore('wc_sa_waifus', waifus); renderCharacterDetail();
+            }));
+          }
+          card.appendChild(acts); skinList.appendChild(card);
+        });
+        document.getElementById('cd-raw-txt').value = formatSimpleWaifuTxt(w);
+        const cgGrid = document.getElementById('cd-cg-grid'); cgGrid.textContent = '';
+        [['WIN','Bot thắng'],['LOSE','Bot thua'],['DRAW','Hòa cờ']].forEach(pair => {
+          const k = pair[0], lblTxt = pair[1];
+          const box = document.createElement('div'); box.className = 'p-2 rounded-[6px] bg-[#111317] border border-[#ebe4d6]/12 space-y-1.5';
+          const t = document.createElement('div'); t.className = 'text-[11px] font-medium text-[#ede8de]'; t.textContent = lblTxt;
+          const img = document.createElement('img'); img.className = 'w-full h-24 object-cover rounded-[4px] bg-[#171a20] ' + ((w.cgImages && w.cgImages[k]) ? '' : 'hidden');
+          img.src = resolveUrl(w.cgImages && w.cgImages[k]) || '';
+          const lab = document.createElement('label'); lab.className = 'block text-center py-1 rounded-[4px] bg-[#1d2128] border border-[#ebe4d6]/14 text-[10px] cursor-pointer'; lab.textContent = 'Tải CG';
+          const inp = document.createElement('input'); inp.type='file'; inp.accept='.png,.jpg,.jpeg,.webp,.svg,.gif,image/*'; inp.className='hidden';
+          inp.onchange = async (e) => {
+            const f = e.target.files[0]; if (!f) return;
+            const r = new FileReader();
+            r.onload = async () => {
+              const ref = await idb.putMedia('cg-' + w.id + '-' + k + '-' + Date.now(), String(r.result || ''));
+              w.cgImages = w.cgImages || {}; w.cgImages[k] = ref; saveStore('wc_sa_waifus', waifus); renderCharacterDetail();
+            };
+            r.readAsDataURL(f);
+          };
+          lab.appendChild(inp); box.appendChild(t); box.appendChild(img); box.appendChild(lab); cgGrid.appendChild(box);
+        });
+      }
+      function formatSimpleWaifuTxt(w) {
+        const lines = ['NAME: ' + (w.name || ''), 'ELO: ' + (w.elo || 1400), 'ROLE: ' + (w.role || ''), 'DESCRIPTION: ' + (w.description || ''), ''];
+        const dMap = [['START','DIALOGUE_START'],['PLAYER_GOOD_MOVE','DIALOGUE_PLAYER_GOOD_MOVE'],['PLAYER_BLUNDER','DIALOGUE_PLAYER_BLUNDER'],['CHECK','DIALOGUE_CHECK'],['CAPTURE','DIALOGUE_CAPTURE'],['WIN','DIALOGUE_WIN'],['LOSE','DIALOGUE_LOSE'],['DRAW','DIALOGUE_DRAW']];
+        dMap.forEach(p => {
+          const arr = (w.dialogues && w.dialogues[p[0]]) || [];
+          if (arr.length) { lines.push('[' + p[1] + ']'); arr.forEach(ln => lines.push(ln)); lines.push(''); }
+        });
+        if (Array.isArray(w.skins)) {
+          w.skins.filter(s => !s.isDefault).forEach(s => {
+            lines.push('[SKIN: ' + s.name + ']');
+            if (s.accentColor) lines.push('ACCENT: ' + s.accentColor);
+            if (s.artworkImage) lines.push('ARTWORK: ' + s.artworkImage);
+            if (s.avatarImage) lines.push('AVATAR: ' + s.avatarImage);
+            lines.push('');
+          });
+        }
+        return lines.join('\\n');
       }
 
       // Line-by-line .txt validator
@@ -2753,11 +3184,23 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
         return { valid: errorCount === 0, errorCount, warnCount: issues.length - errorCount, issues };
       }
       function parseWaifuRaw(raw, fallbackName) {
-        const w = { id:'custom-' + Date.now(), name:fallbackName || 'Đối thủ mới', elo:1400, role:'Đối thủ mới', borderStyle:'', relationshipLevels:[], bluffLines:[], fracturedLines:[], rematchLines:[], dialogues:{ START:['Xin chào!'], PLAYER_GOOD_MOVE:['Hay lắm!'], PLAYER_BLUNDER:['Sơ hở rồi!'], CHECK:['Chiếu!'], CAPTURE:['Tôi ăn quân nhé!'], WIN:['Tôi thắng rồi!'], LOSE:['Bạn đánh giỏi quá!'], DRAW:['Ván hòa đẹp!'] } };
-        let sec = '';
+        const w = { id:'custom-' + Date.now(), name:fallbackName || 'Đối thủ mới', elo:1400, role:'Đối thủ mới', borderStyle:'', relationshipLevels:[], bluffLines:[], fracturedLines:[], rematchLines:[], speechMenu:[], actionMenu:[], skins:[], dialogues:{ START:['Xin chào!'], PLAYER_GOOD_MOVE:['Hay lắm!'], PLAYER_BLUNDER:['Sơ hở rồi!'], CHECK:['Chiếu!'], CAPTURE:['Tôi ăn quân nhé!'], WIN:['Tôi thắng rồi!'], LOSE:['Bạn đánh giỏi quá!'], DRAW:['Ván hòa đẹp!'] } };
+        let sec = '', curSkin = null;
         String(raw || '').split(/\\r?\\n/).forEach(line => {
           const t = line.trim(); if (!t || t.startsWith('#')) return;
-          if (/^\\[.+\\]$/.test(t)) { sec = t.slice(1,-1).toUpperCase(); return; }
+          if (/^\\[.+\\]$/.test(t)) {
+            const inner = t.slice(1, -1).trim();
+            if (/^SKIN\\s*:/i.test(inner)) {
+              const sName = inner.replace(/^SKIN\\s*:/i, '').trim() || 'Ngoại trang mới';
+              curSkin = { id:'skin-' + Date.now() + '-' + w.skins.length, name:sName, isDefault:false };
+              w.skins.push(curSkin);
+              sec = 'SKIN_BLOCK';
+            } else {
+              curSkin = null;
+              sec = inner.toUpperCase();
+            }
+            return;
+          }
           if (!sec) {
             const idx = t.indexOf(':');
             if (idx > 0) {
@@ -2765,8 +3208,23 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
               if (k === 'NAME' && v) w.name = v;
               if (k === 'ELO') w.elo = Math.max(400, Math.min(3000, Number(v) || 1400));
               if (k === 'ROLE' && v) w.role = v;
+              if (k === 'DESCRIPTION' && v) w.description = v;
               if (k === 'BORDER_STYLE' || k === 'AVATAR_BORDER') w.borderStyle = v;
               if (k === 'PAGE_BG' || k === 'WALLPAPER_PRESET') w.pageBgPreset = v;
+            }
+          } else if (sec === 'SKIN_BLOCK' && curSkin) {
+            const idx = t.indexOf(':');
+            if (idx > 0) {
+              const k = t.slice(0,idx).trim().toUpperCase(), v = t.slice(idx+1).trim();
+              if (k === 'ACCENT' || k === 'SKIN_ACCENT') curSkin.accentColor = v;
+              if (k === 'ARTWORK' || k === 'SKIN_ARTWORK') curSkin.artworkImage = v;
+              if (k === 'AVATAR' || k === 'SKIN_AVATAR') curSkin.avatarImage = v;
+            }
+          } else if (sec === 'SPEECH_MENU' || sec === 'ACTION_MENU') {
+            const parts = t.replace(/^-\\s*/, '').split('|').map(x => x.trim());
+            if (parts.length >= 2) {
+              const target = sec === 'SPEECH_MENU' ? w.speechMenu : w.actionMenu;
+              target.push({ id:(sec==='SPEECH_MENU'?'sp-':'ac-')+Date.now()+'-'+target.length, kind:sec==='SPEECH_MENU'?'speech':'action', label:parts[0], text:parts[1], tone:(parts[2]||'probe'), unlockLevel:Math.max(1, Number(parts[3]||1)||1), moodEffect:parts[4]||undefined, affectionDelta:parts[5]!=null?Number(parts[5]):undefined });
             }
           } else {
             const map = { DIALOGUE_START:'START', DIALOGUE_PLAYER_GOOD_MOVE:'PLAYER_GOOD_MOVE', DIALOGUE_PLAYER_BLUNDER:'PLAYER_BLUNDER', DIALOGUE_CHECK:'CHECK', DIALOGUE_CAPTURE:'CAPTURE', DIALOGUE_WIN:'WIN', DIALOGUE_LOSE:'LOSE', DIALOGUE_DRAW:'DRAW' };
@@ -3378,7 +3836,11 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
       document.getElementById('btn-cleanup-orphans').onclick = async () => {
         const refs = new Set();
         const add = (v) => { if (typeof v === 'string' && v.startsWith('idb:')) refs.add(v); };
-        waifus.forEach(w => { add(w.avatar); if (w.cgImages) Object.values(w.cgImages).forEach(add); });
+        waifus.forEach(w => {
+          add(w.avatar); add(w.artworkImage);
+          if (w.cgImages) Object.values(w.cgImages).forEach(add);
+          if (Array.isArray(w.skins)) w.skins.forEach(sk => { add(sk.artworkImage); add(sk.avatarImage); if (sk.cgImages) Object.values(sk.cgImages).forEach(add); });
+        });
         add(pageBg && pageBg.image);
         [skin, ...skinPresets.map(p => p.skin)].forEach(sk => {
           if (!sk) return; add(sk.boardImage); add(sk.boardBorderImage); add(sk.frameBgImage);
@@ -3449,9 +3911,103 @@ export function buildStandaloneHtml(initialWaifus: WaifuCharacter[]): string {
       document.getElementById('subtab-log').onclick = () => {
         document.getElementById('event-log-stream').classList.remove('hidden'); document.getElementById('chat-stream').classList.add('hidden'); document.getElementById('chat-composer').classList.add('hidden');
       };
-      document.querySelectorAll('.chip-btn').forEach(b => b.onclick = () => handleChat(b.dataset.chip));
+      document.getElementById('btn-open-speech-menu').onclick = () => { openMenuKind = openMenuKind === 'speech' ? null : 'speech'; menuToneFilter = 'all'; menuSearchQuery = ''; document.getElementById('cmp-search').value = ''; renderChatMenuPopover(); };
+      document.getElementById('btn-open-action-menu').onclick = () => { openMenuKind = openMenuKind === 'action' ? null : 'action'; menuToneFilter = 'all'; menuSearchQuery = ''; document.getElementById('cmp-search').value = ''; renderChatMenuPopover(); };
+      document.getElementById('cmp-close').onclick = () => { openMenuKind = null; renderChatMenuPopover(); };
+      document.getElementById('cmp-search').oninput = (e) => { menuSearchQuery = e.target.value; renderChatMenuPopover(); };
       document.getElementById('chat-form').onsubmit = (e) => {
-        e.preventDefault(); const inp = document.getElementById('chat-input'); handleChat(inp.value); inp.value = '';
+        e.preventDefault(); const inp = document.getElementById('chat-input'); const val = inp.value; handleChat(val, pendingMenuItem && pendingMenuItem.text === val.trim() ? pendingMenuItem : null); inp.value = ''; pendingMenuItem = null;
+      };
+      // Character detail bindings
+      document.getElementById('cd-back-btn').onclick = () => { viewMode = 'lobby'; lobbyTab = 'characters'; syncViewMode(); };
+      document.getElementById('cd-play-btn').onclick = () => { const w = getDetailWaifu(); activeId = w.id; localStorage.setItem('wc_sa_active', activeId); viewMode = 'game'; syncViewMode(); startNewGame(sidePref); };
+      document.querySelectorAll('[data-cd-tab]').forEach(b => b.onclick = () => { detailTab = b.dataset.cdTab; renderCharacterDetail(); });
+      document.getElementById('cd-save-btn').onclick = () => {
+        const w = getDetailWaifu();
+        w.name = (document.getElementById('cd-name').value || '').trim() || w.name;
+        w.role = (document.getElementById('cd-role').value || '').trim();
+        w.elo = Math.max(400, Math.min(3000, Number(document.getElementById('cd-elo').value) || 1400));
+        w.accentColor = (document.getElementById('cd-accent').value || '').trim() || '#c8a96e';
+        w.description = (document.getElementById('cd-desc').value || '').trim();
+        saveStore('wc_sa_waifus', waifus); renderCharacterDetail(); showToast('Đã lưu nhân vật', w.name);
+      };
+      document.getElementById('cd-artwork-input').onchange = async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        const w = getDetailWaifu(), vis = getEffectiveWaifuVisuals(w);
+        const r = new FileReader();
+        r.onload = async () => {
+          const ref = await idb.putMedia('artwork-' + w.id + '-' + Date.now(), String(r.result || ''));
+          if (vis.active && !vis.active.isDefault) vis.active.artworkImage = ref;
+          else w.artworkImage = ref;
+          saveStore('wc_sa_waifus', waifus); renderCharacterDetail();
+        };
+        r.readAsDataURL(f); e.target.value = '';
+      };
+      document.getElementById('cd-artwork-clear').onclick = () => {
+        const w = getDetailWaifu(), vis = getEffectiveWaifuVisuals(w);
+        if (vis.active && !vis.active.isDefault) vis.active.artworkImage = ''; else w.artworkImage = '';
+        saveStore('wc_sa_waifus', waifus); renderCharacterDetail();
+      };
+      document.getElementById('cd-avatar-input').onchange = async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        const w = getDetailWaifu();
+        const r = new FileReader();
+        r.onload = async () => {
+          const ref = await idb.putMedia('avatar-' + w.id + '-' + Date.now(), String(r.result || ''));
+          w.avatar = ref; saveStore('wc_sa_waifus', waifus); renderCharacterDetail(); renderAll();
+        };
+        r.readAsDataURL(f); e.target.value = '';
+      };
+      ['cd-pos-x','cd-pos-y','cd-scale'].forEach(id => {
+        document.getElementById(id).oninput = (e) => {
+          const w = getDetailWaifu(), vis = getEffectiveWaifuVisuals(w), val = Number(e.target.value);
+          if (id === 'cd-pos-x') { if (!vis.active.isDefault) vis.active.artworkPosX = val; else w.artworkPosX = val; }
+          if (id === 'cd-pos-y') { if (!vis.active.isDefault) vis.active.artworkPosY = val; else w.artworkPosY = val; }
+          if (id === 'cd-scale') { if (!vis.active.isDefault) vis.active.artworkScale = val; else w.artworkScale = val; }
+          saveStore('wc_sa_waifus', waifus); renderCharacterDetail();
+        };
+      });
+      document.getElementById('cd-lightbox-btn').onclick = () => {
+        const src = document.getElementById('cd-artwork-img').src;
+        if (!src) return; document.getElementById('cd-lightbox-img').src = src; document.getElementById('cd-lightbox').classList.remove('hidden');
+      };
+      document.getElementById('cd-lightbox-close').onclick = () => document.getElementById('cd-lightbox').classList.add('hidden');
+      document.getElementById('cd-skin-add').onclick = () => {
+        const w = getDetailWaifu(), vis = getEffectiveWaifuVisuals(w);
+        const created = { id:'skin-'+Date.now(), name:'Skin mới ' + vis.skins.length, isDefault:false, artworkImage:'', avatarImage:'', accentColor:w.accentColor||'#c8a96e' };
+        w.skins = vis.skins.concat([created]); w.activeSkinId = created.id;
+        saveStore('wc_sa_waifus', waifus); renderCharacterDetail();
+      };
+      document.getElementById('cd-export-txt').onclick = () => {
+        const w = getDetailWaifu(); const blob = new Blob([formatSimpleWaifuTxt(w)], { type:'text/plain;charset=utf-8' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (w.name || 'waifu').toLowerCase().replace(/[^a-z0-9]+/gi,'-') + '.txt'; a.click();
+      };
+      document.getElementById('cd-apply-txt').onclick = () => {
+        const w = getDetailWaifu(), parsed = parseWaifuRaw(document.getElementById('cd-raw-txt').value, w.name);
+        w.name = parsed.name; w.elo = parsed.elo; w.role = parsed.role; w.description = parsed.description || w.description;
+        if (parsed.skins && parsed.skins.length) w.skins = [getEffectiveWaifuVisuals(w).skins[0]].concat(parsed.skins);
+        if (parsed.speechMenu && parsed.speechMenu.length) w.speechMenu = parsed.speechMenu;
+        if (parsed.actionMenu && parsed.actionMenu.length) w.actionMenu = parsed.actionMenu;
+        saveStore('wc_sa_waifus', waifus); renderCharacterDetail(); showToast('Đã áp dụng .txt', w.name);
+      };
+      document.getElementById('cd-export-json').onclick = async () => {
+        const w = getDetailWaifu(), media = await idb.dumpMedia();
+        const blob = new Blob([JSON.stringify({ format:'waifu-chess-character-v1', exportedAt:new Date().toISOString(), character:w, media }, null, 2)], { type:'application/json' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (w.name || 'waifu').toLowerCase().replace(/[^a-z0-9]+/gi,'-') + '.json'; a.click();
+      };
+      document.getElementById('cd-import-json').onchange = async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        try {
+          const data = JSON.parse(await f.text());
+          if (data.media) await idb.loadAllMedia(data.media);
+          const ch = data.character || data;
+          if (ch && ch.name) {
+            const idx = waifus.findIndex(x => x.id === getDetailWaifu().id);
+            if (idx >= 0) waifus[idx] = Object.assign({}, waifus[idx], ch, { id:waifus[idx].id });
+            saveStore('wc_sa_waifus', waifus); renderCharacterDetail(); showToast('Đã nhập JSON nhân vật', ch.name);
+          }
+        } catch { showToast('Lỗi JSON', 'File JSON nhân vật không hợp lệ.'); }
+        e.target.value = '';
       };
 
       const doUndo = () => {

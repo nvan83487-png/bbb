@@ -18,6 +18,7 @@ import type {
   ChatMessage,
   DialogueDisplay,
   EngineStatusInfo,
+  InteractionMenuItem,
   MatchStats,
   MoveAnalysis,
   MoveRecord,
@@ -63,7 +64,9 @@ interface WaifuPanelProps {
   onTabChange: (tab: 'analysis' | 'chat') => void;
   onToggleAnalysis: () => void;
   onToggleHint: () => void;
-  onSendMessage: (text: string) => void;
+  onSendMessage: (text: string, menuItem?: InteractionMenuItem) => void;
+  onMarkMenuSeen?: (ids: string[]) => void;
+  playerClassBadge?: string;
   onCancelAi?: () => void;
   onOpenReview?: () => void;
   canUndo: boolean;
@@ -172,6 +175,8 @@ export function WaifuPanelDesktop({
   onToggleAnalysis,
   onToggleHint,
   onSendMessage,
+  onMarkMenuSeen,
+  playerClassBadge,
   onCancelAi,
   onOpenReview,
   canUndo,
@@ -363,6 +368,7 @@ export function WaifuPanelDesktop({
             </span>
           ) : (
             <span className="font-mono text-[10px] text-[#9a958b] whitespace-nowrap">
+              {playerClassBadge ? `${playerClassBadge} · ` : ''}
               {isThinking
                 ? thinkingLabel || 'Đang suy nghĩ...'
                 : gameEnded
@@ -428,8 +434,13 @@ export function WaifuPanelDesktop({
           />
         ) : (
           <ChatEventsPanel
+            waifu={waifu}
             waifuName={waifu.name}
             baseElo={waifu.elo}
+            currentLevel={rel.current.level}
+            fracturedState={frac}
+            seenMenuIds={progress.seenUnlockedMenuIds}
+            onMarkMenuSeen={onMarkMenuSeen}
             moodState={moodState}
             activeEvent={activeEvent}
             chatMessages={chatMessages}
